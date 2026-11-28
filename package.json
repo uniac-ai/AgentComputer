@@ -37,6 +37,7 @@
     "playwright-core": "1.65.0-alpha-2026-10-30"
   },
   "devDependencies": {
+    "@agentorg/cli": "0.0.42",
     "@agentorg/computer-base": "0.0.0",
     "@agentorg/computer-browser": "0.0.0",
     "@agentorg/computer-connector": "0.0.0",

@@ -11,6 +11,11 @@
       "types": "./dist/arguments.d.ts",
       "default": "./dist/arguments.js"
     },
+    "./tools": {
+      "agentcomputer-source": "./src/tools.ts",
+      "types": "./dist/tools.d.ts",
+      "default": "./dist/tools.js"
+    },
     "./unit": {
       "agentcomputer-source": "./src/unit.ts",
       "types": "./dist/unit.d.ts",
