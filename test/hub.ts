@@ -88,14 +88,16 @@ export async function startHub(t: test.TestContext) {
     actor: (actorId: string) => actors.get({ actorId }),
     /** Whether `actorId` has a channel to the Hub now. */
     connected: async (actorId: string) => (await actors.get({ actorId })).connected,
-    /** Every entry of the Hub's audit, oldest first. */
+    /**
+     * Every entry of the Hub's audit, oldest first. Each read is audited too, so it reads until a
+     * page comes back short rather than until none is left.
+     */
     async audit() {
       const entries = [];
-      for (let since = 0; ; ) {
+      for (let since = 0; ; since = entries.at(-1)?.seq ?? since) {
         const page = await person.slots.audit.call.list({ since, limit: 1000 });
         entries.push(...page.entries);
-        if (page.entries.length === 0 || page.next === since) return entries;
-        since = page.next;
+        if (page.entries.length < 1000) return entries;
       }
     },
   };
