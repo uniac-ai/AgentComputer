@@ -21,18 +21,21 @@ export const until = async (condition: () => boolean | Promise<boolean>, ms = 20
   }
 };
 
-/** Start `agentorg hub` in `home`, and read the address it prints. */
-async function started(home: string, root: string) {
-  const child = spawn(process.execPath, [CLI, "hub", "--home", home, "--port", "0"], {
+/** `agentorg hub` started in `home`. */
+const spawned = (home: string, root: string) =>
+  spawn(process.execPath, [CLI, "hub", "--home", home, "--port", "0"], {
     // Its own HOME too, so nothing it might read of a person's home is the real one.
     env: { ...process.env, HOME: root },
     stdio: ["ignore", "pipe", "pipe"],
   });
+
+/** The address a Hub just started prints once it listens. */
+function addressOf(child: ChildProcess) {
   let said = "";
   child.stderr?.on("data", (chunk) => {
     said += String(chunk);
   });
-  const url = await new Promise<string>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     let out = "";
     child.stdout?.on("data", (chunk) => {
       out += String(chunk);
@@ -41,7 +44,6 @@ async function started(home: string, root: string) {
     });
     child.once("exit", (code) => reject(new Error(`agentorg hub ended (${code}): ${said}`)));
   });
-  return { child, url };
 }
 
 const stopped = (child: ChildProcess) =>
@@ -49,6 +51,16 @@ const stopped = (child: ChildProcess) =>
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
     child.once("exit", () => resolve());
     child.kill("SIGTERM");
+  });
+
+/** The person on the Hub at `url`, with its hub slots. */
+const asPerson = (url: string, home: string) =>
+  connect({
+    hubUrl: url,
+    actorId: PERSON,
+    credential: readFileSync(join(home, "person-credential"), "utf8").trim(),
+    slots: { actors: hubActors, grants: hubGrants, exports: hubExports, audit: hubAudit },
+    declare: false,
   });
 
 export type TestHub = Awaited<ReturnType<typeof startHub>>;
@@ -60,27 +72,25 @@ export type TestHub = Awaited<ReturnType<typeof startHub>>;
 export async function startHub(t: test.TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "agentcomputer-hub-")));
   const home = join(root, "home");
-  const { child, url } = await started(home, root);
-  const person = await connect({
-    hubUrl: url,
-    actorId: PERSON,
-    credential: readFileSync(join(home, "person-credential"), "utf8").trim(),
-    slots: { actors: hubActors, grants: hubGrants, exports: hubExports, audit: hubAudit },
-    declare: false,
-  });
+  const child = spawned(home, root);
+  let person: Awaited<ReturnType<typeof asPerson>> | undefined;
+  // Stopped, and its home gone, after the test, whatever fails from here on.
   t.after(async () => {
-    person.close();
+    person?.close();
     await stopped(child);
     rmSync(root, { recursive: true, force: true });
   });
-  const actors = person.slots.actors.call;
+  const url = await addressOf(child);
+  const joined = await asPerson(url, home);
+  person = joined;
+  const actors = joined.slots.actors.call;
   return {
     url,
     home,
     root,
     /** The Hub's process, recorded so only it is stopped. */
     pid: child.pid as number,
-    person,
+    person: joined,
     /** An Actor the person makes, with its credential, and its slots bound as given. */
     createActor: (input: Parameters<typeof actors.create>[0]) => actors.create(input),
     closeActor: (actorId: string) => actors.close({ actorId }),
@@ -95,7 +105,7 @@ export async function startHub(t: test.TestContext) {
     async audit() {
       const entries = [];
       for (let since = 0; ; since = entries.at(-1)?.seq ?? since) {
-        const page = await person.slots.audit.call.list({ since, limit: 1000 });
+        const page = await joined.slots.audit.call.list({ since, limit: 1000 });
         entries.push(...page.entries);
         if (page.entries.length < 1000) return entries;
       }

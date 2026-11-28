@@ -319,19 +319,26 @@ export async function startService(data: string): Promise<Service> {
     ],
     { stdio: "ignore" },
   );
-  const record = join(data, "server.json");
-  await until(() => existsSync(record));
-  const { url } = JSON.parse(readFileSync(record, "utf8")) as { url: string };
-  return {
-    data,
-    apiUrl: url,
-    apiKey: readFileSync(join(data, "control-token"), "utf8").trim(),
-    async stop() {
-      if (child.exitCode !== null) return;
-      child.kill("SIGTERM");
-      await once(child, "exit");
-    },
+  const stop = async () => {
+    if (child.exitCode !== null) return;
+    child.kill("SIGTERM");
+    await once(child, "exit");
   };
+  const record = join(data, "server.json");
+  try {
+    await until(() => existsSync(record));
+    const { url } = JSON.parse(readFileSync(record, "utf8")) as { url: string };
+    return {
+      data,
+      apiUrl: url,
+      apiKey: readFileSync(join(data, "control-token"), "utf8").trim(),
+      stop,
+    };
+  } catch (error) {
+    // A service that never says where it is goes too.
+    await stop();
+    throw error;
+  }
 }
 
 export async function setup(
