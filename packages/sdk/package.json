@@ -14,11 +14,20 @@
       "agentcomputer-source": "./src/sdk.ts",
       "types": "./dist/types/sdk.d.ts",
       "default": "./dist/sdk.js"
+    },
+    "./connector": {
+      "types": "./dist/types/connector/index.d.ts",
+      "default": "./dist/connector/index.js"
     }
+  },
+  "bin": {
+    "agentcomputer-connector": "dist/connector/program.js"
   },
   "files": [
     "dist/sdk.js",
     "dist/types",
+    "dist/connector",
+    "dist/skills",
     "dist/THIRD_PARTY_LICENSES.txt",
     "NOTICE"
   ],
@@ -27,6 +36,10 @@
   },
   "engines": {
     "node": ">=22.15"
+  },
+  "dependencies": {
+    "@agentorg/sdk": "0.0.1",
+    "zod": "4.6.7"
   },
   "publishConfig": {
     "tag": "next"

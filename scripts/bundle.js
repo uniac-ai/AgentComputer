@@ -7,7 +7,8 @@
 // development dependency, the release whose playwright-core this is pinned to. The licences of
 // what is bundled go beside them, each with its NOTICE: what came from npm, and what this
 // repository's own packages, AgentExec in packages/exec, bundled into what is taken from them.
-import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 
@@ -48,6 +49,67 @@ for (const into of ["packages/sdk/dist/types", "dist/types"]) {
   cpSync("packages/contract/src/generated/schema.d.ts", join(into, "generated", "schema.d.ts"));
 }
 
+// The computer connector, in the SDK's package alone: its entry `./connector` and its program,
+// with its skills beside them. It builds after the SDK's types, which it reads. It takes the SDK
+// from the file beside it, and @agentorg/sdk and zod from the SDK's package's own dependencies,
+// so their one copy is the one installed.
+execFileSync("npm", ["run", "build", "--workspace", "@agentorg/computer-connector"], {
+  stdio: "inherit",
+});
+const CONNECTOR = "packages/sdk/dist/connector";
+rmSync(CONNECTOR, { recursive: true, force: true });
+const theSdkBeside = {
+  name: "the SDK beside it",
+  setup(build) {
+    build.onResolve({ filter: /^@agentorg\/computer-sdk$/ }, () => ({
+      path: "../sdk.js",
+      external: true,
+    }));
+  },
+};
+const connectorBundle = (entry, outfile, external, banner) =>
+  build({
+    entryPoints: [entry],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    outfile,
+    metafile: true,
+    banner: { js: banner },
+    legalComments: "none",
+    conditions: ["agentcomputer-source"],
+    external: [
+      "@agentorg/sdk",
+      "@agentorg/sdk/*",
+      "zod",
+      "bufferutil",
+      "utf-8-validate",
+      ...external,
+    ],
+    plugins: [theSdkBeside],
+  });
+// The WebSocket library is CommonJS, so the connector gets a `require` of its own.
+const connector = await connectorBundle(
+  "packages/connector/src/index.ts",
+  join(CONNECTOR, "index.js"),
+  [],
+  'import { createRequire as agentcomputerRequire } from "node:module";\nconst require = agentcomputerRequire(import.meta.url);',
+);
+// The program takes the connector from the file beside it.
+await connectorBundle(
+  "packages/connector/src/program.ts",
+  join(CONNECTOR, "program.js"),
+  ["./index.js"],
+  "#!/usr/bin/env node",
+);
+rmSync("packages/sdk/dist/skills", { recursive: true, force: true });
+cpSync("packages/connector/skills", "packages/sdk/dist/skills", { recursive: true });
+const CONNECTOR_TYPES = "packages/sdk/dist/types/connector";
+mkdirSync(CONNECTOR_TYPES, { recursive: true });
+for (const file of ["index.d.ts", "provider.d.ts", "tools.d.ts"])
+  cpSync(join("packages/connector/dist", file), join(CONNECTOR_TYPES, file));
+
 const SEPARATOR = `\n${"=".repeat(72)}\n\n`;
 /** A package's section: its licence's text, and its `NOTICE` after it when it has one. */
 function section(folder, name, version, license) {
@@ -72,6 +134,13 @@ function licences(results, file) {
     // One of this repository's own packages, taken built: its own bundle's licences come with it.
     const ours = /^(packages\/[^/]+)\/dist\//.exec(input);
     if (ours) own.add(ours[1]);
+    // One bundled from its sources under a licence other than the repository's: listed as npm's are.
+    const licensed = /^(packages\/[^/]+)\/src\//.exec(input);
+    if (
+      licensed &&
+      JSON.parse(readFileSync(join(licensed[1], "package.json"), "utf8")).license !== "Apache-2.0"
+    )
+      folders.add(licensed[1]);
   }
   // Each section by its first line, "name version (licence)", so one bundled twice is listed once.
   const sections = new Map();
@@ -92,4 +161,6 @@ function licences(results, file) {
 }
 // The program's package holds both bundles; the SDK's, its own.
 console.log(`Bundled ${licences([program, sdk], "dist/THIRD_PARTY_LICENSES.txt")} packages.`);
-console.log(`The SDK bundled ${licences([sdk], "packages/sdk/dist/THIRD_PARTY_LICENSES.txt")}.`);
+console.log(
+  `The SDK bundled ${licences([sdk, connector], "packages/sdk/dist/THIRD_PARTY_LICENSES.txt")}.`,
+);
