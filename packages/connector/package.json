@@ -6,6 +6,11 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    ".": {
+      "agentcomputer-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./arguments": {
       "agentcomputer-source": "./src/arguments.ts",
       "types": "./dist/arguments.d.ts",
