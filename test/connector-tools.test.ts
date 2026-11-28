@@ -69,6 +69,22 @@ function fixtureServer(stopped: string[]) {
       { type: "image", mimeType: "image/png", data: "D".repeat(450_000) },
     ],
   }));
+  server.registerTool("kinds", { description: "Gives one block of each other kind." }, () => ({
+    content: [
+      { type: "text", text: "Words." },
+      { type: "resource", resource: { uri: "file:///said", text: "A resource's text." } },
+      { type: "resource", resource: { uri: "file:///blob", blob: "AA==" } },
+      { type: "resource_link", uri: "file:///linked", name: "linked" },
+      { type: "audio", mimeType: "audio/wav", data: "AA==" },
+    ],
+  }));
+  server.registerTool("structured", { description: "Gives structured content alone." }, () => ({
+    content: [],
+    structuredContent: { answer: 42 },
+  }));
+  server.registerTool("long", { description: "Gives more than tools@1 carries." }, () => ({
+    content: [{ type: "text", text: "x".repeat(250_000) }],
+  }));
   server.registerTool("meta", { description: "Tells what its call carried." }, (ctx) => ({
     content: [{ type: "text", text: JSON.stringify(ctx.mcpReq._meta ?? {}) }],
   }));
@@ -222,7 +238,20 @@ test("a server at an address shows on the Hub as tools@1, and its tools run", as
   await until(() => connection.status().state === "connected");
   assert.deepEqual(
     connection.status().tools.map((tool) => tool.name),
-    ["ping", "echo", "refuse", "grow", "look", "pair", "wide", "meta", "stopped"],
+    [
+      "ping",
+      "echo",
+      "refuse",
+      "grow",
+      "look",
+      "pair",
+      "wide",
+      "kinds",
+      "structured",
+      "long",
+      "meta",
+      "stopped",
+    ],
   );
   const echo = (await call.list({})).tools.find((tool) => tool.name === "echo");
   assert.equal(echo?.description, "Says it back.");
@@ -257,6 +286,28 @@ test("a server at an address shows on the Hub as tools@1, and its tools run", as
     [wide.output.slice(0, 33), wide.images],
     ["(A picture, left out: too large.)", undefined],
   );
+});
+
+test("a result's other blocks are said by name, structured content alone is its JSON, and a long one is cut", async (t) => {
+  const hub = await startHub(t);
+  const server = await httpServer(t, "the-token");
+  const { connection, call } = await joined(t, hub, { url: server.url, token: "the-token" });
+  await until(() => connection.status().state === "connected");
+  assert.deepEqual(await call.call({ name: "kinds", arguments: {} }), {
+    output: [
+      "Words.",
+      "A resource's text.",
+      "[resource file:///blob]",
+      "[resource file:///linked]",
+      "[audio]",
+    ].join("\n"),
+  });
+  assert.deepEqual(await call.call({ name: "structured", arguments: {} }), {
+    output: JSON.stringify({ answer: 42 }),
+  });
+  const { output } = await call.call({ name: "long", arguments: {} });
+  assert.equal(output.length <= 200_000, true);
+  assert.match(output, /… \[cut: 250000 characters\]$/);
 });
 
 test("changed fires when the server's tools change, and when it goes and comes back", async (t) => {
