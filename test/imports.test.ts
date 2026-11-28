@@ -58,7 +58,7 @@ const MAY: Record<string, string[]> = {
     "@agentorg/computer-contract",
     "@agentorg/computer-base",
   ],
-  "@agentorg/computer-connector": [],
+  "@agentorg/computer-connector": ["@agentorg/computer-sdk"],
   "@agentorg/computer-containers": [
     "@agentorg/computer-provider/seam",
     "@agentorg/computer-inside/client",
