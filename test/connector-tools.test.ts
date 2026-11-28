@@ -184,14 +184,15 @@ async function joined(
 ) {
   const warned: string[] = [];
   const log = { info() {}, warn: (message: string) => void warned.push(message), error() {} };
-  const served = await hub.createActor(`Server ${randomUUID()}`);
+  const served = await hub.createActor({ name: `Server ${randomUUID()}` });
   const connection = new Connection({ ...options, log });
   t.after(() => connection.end());
   await connection.join({ hubUrl: hub.url, ...served });
   connection.run();
-  const user = await hub.createActor(`User ${randomUUID()}`, [
-    { slot: "tools", provider: served.actorId, export: "tools" },
-  ]);
+  const user = await hub.createActor({
+    name: `User ${randomUUID()}`,
+    bindings: [{ slot: "tools", provider: served.actorId, export: "tools" }],
+  });
   const heard = { changed: 0 };
   const client = await connect({
     hubUrl: hub.url,

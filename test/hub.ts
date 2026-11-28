@@ -82,12 +82,7 @@ export async function startHub(t: test.TestContext) {
     pid: child.pid as number,
     person,
     /** An Actor the person makes, with its credential, and its slots bound as given. */
-    async createActor(
-      name: string,
-      bindings?: { slot: string; provider: string; export: string }[],
-    ) {
-      return actors.create({ name, ...(bindings ? { bindings } : {}) });
-    },
+    createActor: (input: Parameters<typeof actors.create>[0]) => actors.create(input),
     closeActor: (actorId: string) => actors.close({ actorId }),
     actors: async () => (await actors.list({})).actors,
     actor: (actorId: string) => actors.get({ actorId }),
