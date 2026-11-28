@@ -356,14 +356,9 @@ test("on a real service, an agent reads a page with its browser, in a container 
   skip: !IMAGE && "a container needs AGENTCOMPUTER_TEST_IMAGE",
   timeout: 180_000,
 }, async (t) => {
-  const page = createServer((_, response) => {
-    response.setHeader("content-type", "text/html");
-    response.end("<title>A page</title><p>Words only a browser could fetch.</p>");
-  });
-  page.listen(0, "127.0.0.1");
-  await once(page, "listening");
-  t.after(() => page.close());
-  const { port } = page.address() as AddressInfo;
+  // The page is given whole: the browser is in the container, where this machine's own addresses
+  // aren't reached, and this computer has no terminal to serve one from inside it.
+  const page = `data:text/html,${encodeURIComponent("<title>A page</title><p>Words only a browser could fetch.</p>")}`;
   const { apply, asAgent, connected, units, running } = await setup(t);
   const { instance, connections } = await apply({
     kind: "new",
@@ -393,7 +388,7 @@ test("on a real service, an agent reads a page with its browser, in a container 
   const browser = await asAgent(connections[0]?.connection as string);
   const opened = await browser.call({
     name: "browser_navigate",
-    arguments: { url: `http://127.0.0.1:${port}/` },
+    arguments: { url: page },
   });
   assert.equal(opened.failed, undefined, opened.output);
   const seen = await browser.call({ name: "browser_snapshot", arguments: {} });
