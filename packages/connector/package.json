@@ -1,0 +1,23 @@
+{
+  "name": "@agentorg/computer-connector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The computer connector: joins AgentOrg's coordinator as the Actor \"Computers\" and answers the computer's contracts for AgentComputer's computers, and web search through Exa",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./arguments": {
+      "agentcomputer-source": "./src/arguments.ts",
+      "types": "./dist/arguments.d.ts",
+      "default": "./dist/arguments.js"
+    },
+    "./unit": {
+      "agentcomputer-source": "./src/unit.ts",
+      "types": "./dist/unit.d.ts",
+      "default": "./dist/unit.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

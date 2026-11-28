@@ -8,6 +8,7 @@
       "!**/node_modules",
       "!package-lock.json",
       "!packages/contract/src/generated",
+      "!packages/connector/skills",
       "!packages/mac/src-tauri/target",
       "!packages/mac/crate-licences",
       "!packages/mac/src-tauri/gen",

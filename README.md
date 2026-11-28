@@ -443,4 +443,4 @@ A tag `vX.Y.Z` runs [`release.yml`](.github/workflows/release.yml): the tests, t
 
 ## Licence
 
-Apache-2.0, except `packages/mac` and `packages/mac-window`, which are MIT, each with its `LICENSE`.
+Apache-2.0, except `packages/mac`, `packages/mac-window` and `packages/connector`, which are MIT, each with its `LICENSE`.
