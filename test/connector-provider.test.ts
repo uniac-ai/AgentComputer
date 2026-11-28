@@ -377,13 +377,14 @@ test("on a real service, an agent reads a page with its browser, in a container 
   );
   await connected(instance);
   // Its picture can be opened live: the service says so, and gives a ticket for it. How busy the
-  // computer is can only be watched.
+  // computer is, and who is acting on it, can only be watched.
   const { surfaces } = await units.status({ instance });
   assert.deepEqual(
     surfaces?.map(({ surface, protocol, operate }) => [surface, protocol, operate]),
     [
       ["browser", "screencast@1", true],
       ["load", "metrics@1", false],
+      ["presence", "presence@1", false],
     ],
   );
   const ticket = await units.live({ instance, surface: "browser", mode: "watch" });
