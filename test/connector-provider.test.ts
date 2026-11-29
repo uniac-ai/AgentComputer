@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -25,18 +24,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { Computer } from "@agentorg/computer-sdk";
 import { Unit } from "@agentorg/sdk/interfaces";
-import {
-  form,
-  IMAGE,
-  onPathThatSays,
-  recordIn,
-  refused,
-  SERVICE,
-  type Service,
-  setup,
-  standIn,
-  until,
-} from "./connector-setup.ts";
+import { form, IMAGE, refused, SERVICE, type Service, setup } from "./connector-setup.ts";
 
 test("the form says which computer, found when it is read, and what each answer grants", async (t) => {
   const { units } = await setup(t);

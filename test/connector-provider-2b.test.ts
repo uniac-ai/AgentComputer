@@ -3,7 +3,6 @@
 // capabilities.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -21,8 +20,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { Computer } from "@agentorg/computer-sdk";
 import { Refused } from "@agentorg/sdk";
-import { Unit } from "@agentorg/sdk/interfaces";
-import type WebSocket from "ws";
 import {
   form,
   onPathThatSays,

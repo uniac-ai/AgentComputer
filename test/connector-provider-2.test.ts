@@ -4,30 +4,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { Computer } from "@agentorg/computer-sdk";
-import { Refused } from "@agentorg/sdk";
 import { Unit } from "@agentorg/sdk/interfaces";
 import type WebSocket from "ws";
 import {
   form,
   onPathThatSays,
   recordIn,
-  refused,
   type Service,
   setup,
   standIn,

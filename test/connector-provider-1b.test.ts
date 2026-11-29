@@ -2,40 +2,12 @@
 // another address, its name and endpoints, connections down, mending a computer that failed, and a
 // service here that goes, comes back or moves.
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { promisify } from "node:util";
-import { Computer } from "@agentorg/computer-sdk";
-import { Unit } from "@agentorg/sdk/interfaces";
-import {
-  form,
-  IMAGE,
-  onPathThatSays,
-  recordIn,
-  refused,
-  SERVICE,
-  type Service,
-  setup,
-  standIn,
-  until,
-} from "./connector-setup.ts";
+import { onPathThatSays, recordIn, setup, standIn, until } from "./connector-setup.ts";
 
 test("a computer at another address is made there with its token, which stays in the private file", async (t) => {
   const { apply, units, dir, hub } = await setup(t, { service: false });
