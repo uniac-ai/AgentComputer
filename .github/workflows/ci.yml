@@ -44,6 +44,14 @@ jobs:
           export AGENTCOMPUTER_TEST_SERVICE_IMAGE=agentcomputer-service:test
           export AGENTCOMPUTER_TEST_SCREEN_IMAGE=agentcomputer-screen:test
           npm test
+      # The SDK's types as a consumer compiles them, from the package packed from this build: the
+      # release run checks the tarball it ships the same way, after the tag.
+      - name: Compile a consumer against the SDK's packed types
+        if: matrix.node == 24
+        run: |
+          packed="$(mktemp -d)"
+          npm pack --workspace @agentorg/computer-sdk --pack-destination "$packed"
+          node scripts/check-sdk-types.js "$packed"/agentorg-computer-sdk-*.tgz
 
   # AgentExec, in packages/exec, through its own suite, which reaches it from a Python MCP client
   # too. The lint above covers it.
