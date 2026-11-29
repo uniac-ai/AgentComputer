@@ -106,6 +106,7 @@ await connectorBundle(
 rmSync("packages/sdk/dist/skills", { recursive: true, force: true });
 cpSync("packages/connector/skills", "packages/sdk/dist/skills", { recursive: true });
 const CONNECTOR_TYPES = "packages/sdk/dist/types/connector";
+rmSync(CONNECTOR_TYPES, { recursive: true, force: true });
 mkdirSync(CONNECTOR_TYPES, { recursive: true });
 for (const file of ["index.d.ts", "provider.d.ts", "tools.d.ts"])
   cpSync(join("packages/connector/dist", file), join(CONNECTOR_TYPES, file));
