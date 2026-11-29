@@ -16,7 +16,11 @@ try {
   cpSync("scripts/sdk-consumer", folder, { recursive: true });
   writeFileSync(join(folder, "package.json"), '{ "private": true, "type": "module" }\n');
   const run = (command, args) =>
-    execFileSync(command, args, { cwd: folder, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
+    execFileSync(command, args, {
+      cwd: folder,
+      stdio: ["ignore", "pipe", "inherit"],
+      encoding: "utf8",
+    });
   run("npm", [
     "install",
     "--ignore-scripts",
@@ -34,7 +38,9 @@ try {
     process.stdout.write(error.stdout ?? "");
     throw new Error("The SDK's types don't compile for a strict consumer.");
   }
-  const read = listed.split("\n").filter((file) => file.includes("@agentorg/computer-sdk/dist/types/"));
+  const read = listed
+    .split("\n")
+    .filter((file) => file.includes("@agentorg/computer-sdk/dist/types/"));
   console.log(`The SDK's types compile for a strict consumer, from ${read.length} of its files.`);
 } finally {
   rmSync(folder, { recursive: true, force: true });
