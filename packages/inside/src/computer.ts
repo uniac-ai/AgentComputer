@@ -15,12 +15,13 @@ import { privateFolder } from "@agentorg/computer-base/store";
 import { Browser, type BrowserConfig } from "@agentorg/computer-browser/browser";
 import { BrowserLive } from "@agentorg/computer-browser/browser-live";
 import type { components } from "@agentorg/computer-contract/schema";
+import type { LiveMode, Surface, SurfaceInfo } from "@agentorg/computer-live/live";
 import { type DriverAt, Screen } from "@agentorg/computer-screen/screen";
 import { ScreenLive } from "@agentorg/computer-screen/screen-live";
 import { type AgentExec, createAgentExec, type PtySpawn } from "@agentorg/exec";
 import { aboutTool } from "./about.ts";
 import { FilesLive } from "./files-live.ts";
-import { Live, type LiveMode, type Surface, type SurfaceInfo } from "./live.ts";
+import { Live } from "./live.ts";
 import { LoadLive } from "./load-live.ts";
 import { type Board, Presence } from "./presence.ts";
 

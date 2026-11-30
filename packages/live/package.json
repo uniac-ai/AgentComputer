@@ -1,0 +1,18 @@
+{
+  "name": "@agentorg/computer-live",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The live protocols: each live surface's name and protocol, the largest message each takes, and a socket taken on one",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./live": {
+      "agentcomputer-source": "./src/live.ts",
+      "types": "./dist/live.d.ts",
+      "default": "./dist/live.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

@@ -5,7 +5,8 @@
 // The computers and the provider's API know the kinds only by the seam, and each kind knows only the
 // seam of the computers, never the provider's API; this computer may know what runs where a
 // computer is, and is handed the browser and the screen, a container's kind only the client of what
-// runs inside it. The program's own `src` is where they are put together, and may take any of them.
+// runs inside it. What runs where a computer is takes the live protocols, which take only the
+// contract. The program's own `src` is where they are put together, and may take any of them.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -43,10 +44,12 @@ const MAY: Record<string, string[]> = {
   "@agentorg/computer-sdk": ["@agentorg/computer-contract", "@agentorg/computer-base"],
   "@agentorg/computer-browser": ["@agentorg/computer-contract", "@agentorg/computer-base"],
   "@agentorg/computer-screen": ["@agentorg/computer-contract", "@agentorg/computer-base"],
+  "@agentorg/computer-live": ["@agentorg/computer-contract"],
   "@agentorg/computer-inside": [
     "@agentorg/exec",
     "@agentorg/computer-browser",
     "@agentorg/computer-screen",
+    "@agentorg/computer-live",
     "@agentorg/computer-contract",
     "@agentorg/computer-base",
   ],

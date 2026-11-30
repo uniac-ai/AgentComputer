@@ -1,36 +1,30 @@
-// A computer's live surfaces, where its processes run: its terminals, the agent's commands and a
-// person's shells alike, its files, which files-live.ts holds, its browser, which browser-live.ts
-// holds, its load, which load-live.ts holds, and the machine's screen, which screen-live.ts holds.
-// Each is a WebSocket in a small protocol of its own.
+// A computer's live surfaces, where its processes run, each in the live protocol of its surface:
+// its terminals, the agent's commands and a person's shells alike, and who is acting, which are
+// here, its files, which files-live.ts holds, its browser, which browser-live.ts holds, its load,
+// which load-live.ts holds, and the machine's screen, which screen-live.ts holds.
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { reason } from "@agentorg/computer-base/error";
 import { pieces } from "@agentorg/computer-base/text";
 import type { BrowserLive } from "@agentorg/computer-browser/browser-live";
 import type { components } from "@agentorg/computer-contract/schema";
+import {
+  type LiveMode,
+  openSurface,
+  PROTOCOLS,
+  type Surface,
+  type SurfaceInfo,
+} from "@agentorg/computer-live/live";
 import type { ScreenLive } from "@agentorg/computer-screen/screen-live";
 import type { AgentExec, CommandEvent } from "@agentorg/exec";
-import { type WebSocket, WebSocketServer } from "ws";
-import { type FilesLive, MAX_PART } from "./files-live.ts";
+import type { WebSocket } from "ws";
+import type { FilesLive } from "./files-live.ts";
 import type { LoadLive } from "./load-live.ts";
 import type { Presence } from "./presence.ts";
 
 type Schemas = components["schemas"];
-export type Surface = Schemas["Surface"];
-export type LiveMode = Schemas["LiveMode"];
-export type SurfaceInfo = Schemas["SurfaceInfo"];
 type TerminalEvent = Schemas["TerminalEvent"];
-export const PROTOCOLS: Record<Surface, string> = {
-  terminal: "terminal@1",
-  files: "files@1",
-  browser: "screencast@1",
-  load: "metrics@1",
-  presence: "presence@1",
-  screen: "screen@1",
-};
 
-/** No terminal@1 message is larger, either way. A larger one closes its socket. */
-const MAX_MESSAGE = 64 * 1024;
 /**
  * A viewer with more than this still to be sent to it has fallen too far behind, and is closed.
  * What it missed can't be left out as a frame can, so it opens again and is shown each terminal
@@ -46,16 +40,6 @@ const deliver = (ws: WebSocket, message: TerminalEvent) => {
 /** The most of its command and of its folder that a terminal's start carries. */
 const MAX_CMD = 8_000;
 const MAX_WORKDIR = 2_000;
-
-/** A files@1 message is a part of a file at most; a larger one closes its socket, as there. */
-const SERVERS: Record<Surface, WebSocketServer> = {
-  terminal: new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE }),
-  files: new WebSocketServer({ noServer: true, maxPayload: MAX_PART }),
-  browser: new WebSocketServer({ noServer: true }),
-  load: new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE }),
-  presence: new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE }),
-  screen: new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE }),
-};
 
 const MALFORMED = "That isn't a terminal@1 message.";
 
@@ -129,17 +113,22 @@ export class Live {
 
   /** Take an upgraded request as a socket on one surface. */
   open(surface: Surface, mode: LiveMode, request: IncomingMessage, socket: Duplex, head: Buffer) {
-    socket.on("error", () => socket.destroy());
-    SERVERS[surface].handleUpgrade(request, socket, head, (ws) => {
-      ws.on("error", () => ws.terminate());
-      if (surface === "terminal" && this.#terminals) this.#view(ws, mode, this.#terminals);
-      else if (surface === "files" && this.#files) this.#files.open(ws, mode);
-      else if (surface === "browser" && this.#browser) this.#browser.open(ws, mode);
-      else if (surface === "load") this.#load.open(ws);
-      else if (surface === "presence") this.#watch(ws);
-      else if (surface === "screen" && this.#screen) this.#screen.open(ws, mode);
-      else ws.close(1011, `There's no ${surface} here.`);
-    });
+    openSurface(surface, request, socket, head, this.#stream(surface, mode));
+  }
+
+  /** The stream a socket on this surface is given, where there is one here. */
+  #stream(surface: Surface, mode: LiveMode): ((ws: WebSocket) => void) | undefined {
+    const terminals = this.#terminals;
+    const files = this.#files;
+    const browser = this.#browser;
+    const screen = this.#screen;
+    if (surface === "terminal" && terminals) return (ws) => this.#view(ws, mode, terminals);
+    if (surface === "files" && files) return (ws) => files.open(ws, mode);
+    if (surface === "browser" && browser) return (ws) => browser.open(ws, mode);
+    if (surface === "load") return (ws) => this.#load.open(ws);
+    if (surface === "presence") return (ws) => this.#watch(ws);
+    if (surface === "screen" && screen) return (ws) => screen.open(ws, mode);
+    return undefined;
   }
 
   /** The terminals themselves end with the AgentExec that runs them. */

@@ -16,7 +16,10 @@ import {
   OUTSIDE_WORKSPACE_VARIABLE,
 } from "./client.ts";
 import { startComputer } from "./computer.ts";
-import { PROTOCOLS, type Surface } from "./live.ts";
+
+// The live protocols, which a socket on each surface speaks.
+
+import { PROTOCOLS, type Surface } from "@agentorg/computer-live/live";
 
 type Access = components["schemas"]["Access"];
 

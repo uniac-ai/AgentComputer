@@ -4,6 +4,7 @@
 
 import { reason } from "@agentorg/computer-base/error";
 import type { components } from "@agentorg/computer-contract/schema";
+import { MAX_PART } from "@agentorg/computer-live/live";
 import type { AgentExec, FileUpload } from "@agentorg/exec";
 import type { WebSocket } from "ws";
 
@@ -14,8 +15,6 @@ type Answer = Schemas["FilesAnswer"];
 type Mode = Schemas["LiveMode"];
 type Files = AgentExec["files"];
 
-/** The most bytes one read gives or one write takes, so no message is ever a large one. */
-export const MAX_PART = 1024 * 1024;
 /** A socket with more than this still to be sent to it is answered no further until it has read. */
 const MAX_BUFFERED = 4 * 1024 * 1024;
 /** Files part written at once on one computer: each holds a file open. */
