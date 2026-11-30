@@ -1,7 +1,7 @@
 // The brand the app is built under, in brand.json, and nowhere else in its code: Tauri's config and
 // the background item's plist, which Tauri and macOS read themselves, carry the same values, and no
-// string in the app's code, the window's page or their scripts names it. Comments, tests and
-// documentation may.
+// string in the app's code, the window's page or their scripts names it. Comments, tests,
+// documentation and the packages a module imports from, by their names, may.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -65,7 +65,9 @@ test("no string in the app's code, its page or their scripts names the brand", (
     const code = readFileSync(path, "utf8").split(/\n#\[cfg\(test\)\]\nmod tests/)[0];
     code.split("\n").forEach((line, i) => {
       if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
-      for (const literal of line.matchAll(/"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'/g))
+      // A package's name stays as it is under any brand.
+      const bare = line.replace(/\bfrom\s+("[^"]*"|'[^']*')/g, "");
+      for (const literal of bare.matchAll(/"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'/g))
         if (names.some((name) => literal[0].toLowerCase().includes(name.toLowerCase())))
           found.push(`${path}:${i + 1}: ${literal[0]}`);
     });

@@ -1,57 +1,33 @@
 // The seam between the window's page and the app under it. The page knows the app only through
 // this interface. The app's implementation is Tauri commands, which hold the service's control
 // token, so the page never sees it. The stand-in (stand-in.ts) answers in the same shapes.
-// The service's parts are passed through as AgentComputer's openapi.yaml has them.
+// The service's parts are passed through as they come, so their types are the ones generated from
+// AgentComputer's openapi.yaml.
+import type { components } from "@agentorg/computer-contract/schema";
+
+type Schemas = components["schemas"];
 
 /** A part of this Mac an agent can use. */
-export type Capability = "terminal" | "files" | "screen" | "browser";
+export type Capability = Schemas["Switch"];
 
-/** What a part needs: the screen's driver and its two grants, or each browser. */
-export type NeedName =
-  | "install"
-  | "screen-recording"
-  | "accessibility"
-  | "chrome"
-  | "edge"
-  | "named";
-export type NeedState = "missing" | "granted" | "not-granted" | "unknown" | "on" | "off";
-export interface Need {
-  need: NeedName;
-  /** A browser's name: Chrome, Edge, or the one browser named. */
-  name?: string;
-  /** For a grant, whose it is, as System Settings lists it. */
-  holder?: string;
-  state: NeedState;
-}
+/** What a part needs: the screen's driver and its two grants, each browser, or the folders. */
+export type NeedName = Schemas["NeedName"];
+export type Need = Schemas["Need"];
+export type NeedState = Need["state"];
 
 /** `GET /v1/setup`: each part, the person's switch, whether it has all it needs, and each need. */
-export interface Setup {
-  capabilities: { capability: Capability; on: boolean; ready: boolean; needs: Need[] }[];
-}
+export type Setup = Schemas["Setup"];
 
 /** `GET /v1/connection`: whether AgentOrg holds a connection, and since when. */
-export interface Connection {
-  connected: boolean;
-  clients: { name: string; since: string; local: boolean }[];
-}
+export type Connection = Schemas["Connection"];
 
 /** `GET /v1/acting`: one who acted on a part in the last few seconds, the most recent first. */
-export interface Acting {
-  who: "person" | "agent";
-  name?: string;
-  capability: Capability;
-  terminal?: string;
-  at: string;
-}
+export type Acting = Schemas["Acting"];
 
 /** `GET /v1/computers`, those running or starting: a computer lent to now, as the service lists
- * it, the newest first. Only what the page reads is named here; `metadata.agent` is the agent's
+ * it, the newest first. Only what the page reads is picked here; `metadata.agent` is the agent's
  * id. */
-export interface Computer {
-  name: string;
-  startedAt?: string | null;
-  metadata?: { agent?: string };
-}
+export type Computer = Pick<Schemas["Computer"], "name" | "startedAt" | "metadata">;
 
 /** The app's own state: starting, running, bringing the driver or the service back, or turned off:
  * macOS doesn't allow it in the background (switched off in Login Items, or waiting for the
@@ -60,10 +36,7 @@ export type AppState = "starting" | "running" | "starting again" | "turned off";
 
 /** The service's `Error`, as a part rejects with it: 409 where it refuses, with words for the
  * person; 503 while the service isn't there to answer. */
-export interface Refusal {
-  code: number;
-  message: string;
-}
+export type Refusal = Schemas["Error"];
 /** A refusal with words for the card's line: a 409. */
 export const isRefusal = (error: unknown): error is Refusal =>
   typeof error === "object" &&
