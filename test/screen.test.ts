@@ -1,8 +1,11 @@
 // This computer's screen, through Cua Driver. Where the driver isn't installed it is not ready and
 // is refused, on any machine. The rest runs only inside the screen test image, a Linux desktop of
 // its own with the pinned driver: never on the machine running the tests, nor on its screen.
+// In two files so that neither nears Node 22's limit for one file; this is the first: readiness
+// and grants, the agent's tools and the person's live view over a stand-in for the driver, and a
+// desktop of its own with the pinned driver.
 import assert from "node:assert/strict";
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import {
   chmodSync,
@@ -14,35 +17,38 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import test, { before, describe } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
 import {
-  AUTOMATION,
   clickedAt,
   foregroundWouldDo,
   onlyGrantsMissing,
   plain,
   putBackAt,
-  Screen,
   screenCheck,
   unpathed,
 } from "@agentorg/computer-screen/screen";
 import { personCall, ScreenLive } from "@agentorg/computer-screen/screen-live";
 import { ThisComputer } from "@agentorg/computer-this-computer/this-computer";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { WebSocket } from "ws";
 import { PIECES } from "../src/pieces.ts";
+import {
+  done,
+  IMAGE,
+  overStandIn,
+  type Ran,
+  ranInImage,
+  refused,
+  root,
+  run,
+  standInProgram,
+  window,
+} from "./screen-setup.ts";
 
 type Sdk = typeof import("@agentorg/computer-sdk");
-const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const IMAGE = process.env.AGENTCOMPUTER_TEST_SCREEN_IMAGE;
-const run = promisify(execFile);
 const MISSING =
   "Cua Driver isn't installed on this machine. Install the signed app from cua.ai/download, then grant it Screen Recording and Accessibility.";
 
@@ -392,69 +398,6 @@ esac
     );
   assert.doesNotMatch(ran, /permissions status|^mcp$/m);
 });
-
-/** The agent's screen tools over a stand-in for the driver, on a lent machine or not. */
-/**
- * The stand-in driver as a program, with `env` set for it, writing each call it is asked to
- * `record`, a file in a folder of the test's own unless given: and the calls since the last time.
- */
-function standInProgram(t: test.TestContext, env: Record<string, string> = {}, record?: string) {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "ac-")));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const program = join(folder, "cua-driver");
-  const standIn = join(root, "test", "fixtures", "driver-stand-in.mjs");
-  const written = record ?? join(folder, "calls");
-  const vars = Object.entries({ STANDIN_CALLS: written, ...env })
-    .map(([name, value]) => `${name}="${value}"`)
-    .join(" ");
-  writeFileSync(program, `#!/bin/sh\n${vars} exec "${process.execPath}" "${standIn}" "$@"\n`);
-  chmodSync(program, 0o755);
-  /** The calls the driver was asked since the last time, each its tool and arguments. */
-  let read = 0;
-  const calls = () => {
-    const lines = existsSync(written) ? readFileSync(written, "utf8").trim().split("\n") : [];
-    const since = lines.slice(read).filter(Boolean);
-    read = lines.length;
-    return since.map(
-      (line) => JSON.parse(line) as { name: string; args: Record<string, unknown>; who?: string },
-    );
-  };
-  return { program, record: written, calls };
-}
-
-async function overStandIn(t: test.TestContext, onlyBackground: boolean, record?: string) {
-  const { program, calls } = standInProgram(t, {}, record);
-  const logged: string[] = [];
-  const screen = new Screen(
-    () => ({ program }),
-    (line) => logged.push(line),
-    () => ({ line: undefined, ended: () => {} }),
-    async () => undefined,
-    onlyBackground,
-    "darwin",
-  );
-  t.after(() => screen.stop());
-  await screen.ready();
-  const server = createServer((request, response) => void screen.handle(request, response));
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  t.after(() => server.close());
-  const client = new Client({ name: "screen", version: "1" });
-  const { port } = server.address() as AddressInfo;
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/`)));
-  t.after(() => client.close());
-  const call = async (name: string, args: Record<string, unknown>) =>
-    (await client.callTool({ name, arguments: args })) as {
-      isError?: boolean;
-      content: { text?: string }[];
-      structuredContent?: Record<string, unknown>;
-    };
-  const { tools } = await client.listTools();
-  const [act, apps, see] = ["act", "apps", "see"].map((name) =>
-    tools.find((one) => one.name === name),
-  );
-  return { call, act, apps, see, calls, logged };
-}
-const window = { pid: 19249, window_id: 12895 };
 
 test("on a lent machine the agent acts only in the background, and is told so in plain words", async (t) => {
   const { call, act, apps, see } = await overStandIn(t, true);
@@ -1294,59 +1237,6 @@ test("the live view glides the drawn pointer to an input's point first, so a han
   assert.deepEqual(rounded(back as never), inPicture({ x: 153, y: 134 }));
 });
 
-type Answer = { isError: boolean; kinds: string[]; text: string; structured?: unknown };
-type Ran = Record<string, Answer> & {
-  error?: string;
-  ran: string;
-  screenOffered: unknown;
-  attached: { tools: string[]; screen: boolean; surface: unknown };
-  liveError?: string;
-  watched: { texts: unknown[]; frames: string[]; settled: boolean };
-  pointer: Record<"before" | "clicked" | "afterAll", { x: number; y: number }>;
-  frontRan: string;
-  besideRan: boolean;
-  liveRan: string;
-  watchTyped: boolean;
-  operated: unknown[];
-  aboutAfter: unknown;
-  logs: string[];
-  tools: string[];
-  about: unknown;
-  other: unknown;
-  otherAbout: unknown;
-};
-/** The driver did it, and what it said. */
-const done = (answer: Answer | undefined) => {
-  assert.equal(answer?.isError, false, answer?.text);
-  return answer.text;
-};
-/** Refused, and why. */
-const refused = (answer: Answer | undefined) => {
-  assert.equal(answer?.isError, true, answer?.text);
-  return answer.text;
-};
-
-/** One run of the built service and its modules, read-only, inside the image: what it answered. */
-async function ranInImage(...args: string[]): Promise<Ran> {
-  const { stdout } = await run(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "-v",
-      `${root}:/repo:ro`,
-      IMAGE as string,
-      "node",
-      "/repo/test/fixtures/screen-run.mjs",
-      ...args,
-    ],
-    { maxBuffer: 64 * 1024 * 1024 },
-  );
-  const out: Ran = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
-  assert.equal(out.error, undefined, out.error);
-  return out;
-}
-
 describe("in a desktop of its own, with the pinned driver", {
   skip: !IMAGE && "needs AGENTCOMPUTER_TEST_SCREEN_IMAGE",
 }, () => {
@@ -1487,140 +1377,4 @@ describe("in a desktop of its own, with the pinned driver", {
       },
     ]);
   });
-});
-
-describe("on a lent machine, with the pinned driver behind a proxy that refuses a click in the background", {
-  skip: !IMAGE && "needs AGENTCOMPUTER_TEST_SCREEN_IMAGE",
-}, () => {
-  type PutBack = {
-    error?: string;
-    before: { x: number; y: number };
-    after: { x: number; y: number };
-    afterFailed: { x: number; y: number };
-    desktop: unknown;
-    refused: { isError: boolean; text: string; structured?: unknown };
-    failedAfter: { isError: boolean; text: string };
-    calls: { name: string; args?: Record<string, unknown>; text?: string }[];
-    logs: string[];
-  };
-  let out: PutBack;
-  before(
-    async () => {
-      const { stdout } = await run(
-        "docker",
-        [
-          "run",
-          "--rm",
-          "-v",
-          `${root}:/repo:ro`,
-          IMAGE as string,
-          "node",
-          "/repo/test/fixtures/screen-put-back.mjs",
-        ],
-        { maxBuffer: 64 * 1024 * 1024 },
-      );
-      out = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}");
-      assert.equal(out.error, undefined, out.error);
-    },
-    { timeout: 180_000 },
-  );
-
-  test("a click refused before anything was sent is made once in the foreground, and the real pointer ends where it was", () => {
-    assert.deepEqual(
-      [out.refused.isError, out.refused.text, out.refused.structured],
-      [
-        false,
-        "It couldn't be done in the background in that window, so it was clicked in the foreground, which brings the window forward; the person's pointer was put back where it was. See the window to check that it took effect.",
-        { delivery: "foreground", pointer_back: true },
-      ],
-    );
-    const clicks = out.calls.filter((one) => one.name === "click");
-    assert.deepEqual(
-      clicks.map((one) => [one.args?.delivery_mode, one.args?.x]),
-      [
-        ["background", 77],
-        ["foreground", 77],
-        ["background", 78],
-      ],
-    );
-    // The foreground click moved the real pointer to the point, through X11's own input …
-    const [answered] = out.calls.filter((one) => one.name === "answered");
-    assert.match(
-      answered?.text ?? "",
-      /delivery_mode=foreground, path=x11_xtest_fg.*screen_point=\(\d+, \d+\)/,
-    );
-    // … and one move put it back where it was, in the whole screen's last picture, half the screen.
-    assert.deepEqual(out.desktop, {
-      ...(out.desktop as object),
-      screenshot_width: 960,
-      screenshot_original_width: 1920,
-    });
-    assert.deepEqual(
-      out.calls.filter((one) => one.name === "move_cursor").map((one) => one.args),
-      [{ scope: "desktop", x: out.before.x / 2, y: out.before.y / 2 }],
-    );
-    assert.deepEqual(out.after, out.before);
-    assert.ok(
-      out.logs.some((line) =>
-        /made in the foreground; the person's pointer was put back/.test(line),
-      ),
-      out.logs.join("\n"),
-    );
-  });
-
-  test("a click that failed after it may have been sent is refused, and never sent again", () => {
-    assert.deepEqual(
-      [out.failedAfter.isError, out.failedAfter.text],
-      [true, "click failed: the posting task stopped after the press"],
-    );
-    assert.deepEqual(out.afterFailed, out.before);
-    assert.equal(out.calls.filter((one) => one.name === "click" && one.args?.x === 78).length, 1);
-  });
-});
-
-describe("with the pinned driver run embedded, as an app hosting it runs it", {
-  skip: !IMAGE && "needs AGENTCOMPUTER_TEST_SCREEN_IMAGE",
-}, () => {
-  let out: Ran;
-  before(
-    async () => {
-      out = await ranInImage("--embedded");
-    },
-    { timeout: 180_000 },
-  );
-
-  test("the service reaches it through the host's socket: the agent sees and acts, and the person watches", () => {
-    assert.deepEqual(out.screenOffered, { capability: "screen", ready: true });
-    assert.deepEqual(out.attached.tools, ["see", "act", "apps"]);
-    assert.match(done(out.see), /"screen-test"/);
-    assert.match(done(out.apps), /"screen-test"/);
-    assert.equal(out.ran, "screen-ok\n");
-    assert.deepEqual(out.watched.frames, ["PNG"]);
-    assert.equal(out.liveRan, "live-ok\n");
-    assert.equal(out.besideRan, false);
-    assert.equal(out.frontRan, "front-ok\n");
-    assert.deepEqual(
-      [out.pointer.clicked, out.pointer.afterAll],
-      [out.pointer.before, out.pointer.before],
-    );
-    assert.ok(!out.logs.some((line) => /is available \(you have/.test(line)), out.logs.join("\n"));
-  });
-});
-
-test("an app macOS hasn't let be controlled through scripting is said in plain words before the driver's", async (t) => {
-  for (const lent of [false, true]) {
-    const { call } = await overStandIn(t, lent);
-    const refused = await call("act", { action: "hotkey", keys: ["cmd", "s"], ...window });
-    assert.equal(refused.isError, true);
-    assert.deepEqual(
-      refused.content.map((one) => one.text),
-      [
-        AUTOMATION,
-        "hotkey refused (automation_consent_required): Save needs TextEdit's scripting interface, and macOS hasn't given consent to control TextEdit. Nothing was sent.",
-      ],
-    );
-    // Any other combination is as the driver answers it.
-    const pressed = await call("act", { action: "hotkey", keys: ["cmd", "c"], ...window });
-    assert.equal(pressed.isError, undefined);
-  }
 });
