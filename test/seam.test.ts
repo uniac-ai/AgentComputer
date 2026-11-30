@@ -1,5 +1,6 @@
-// The provider and the kinds it keeps meet only at the seam: the provider tells a kind by what it
-// declares, never by its name, and a new kind is kept with no change to the provider.
+// The provider and the kinds it keeps meet only at the seam. The provider, the computers and the API
+// that answers for them, tells a kind by what it declares, never by its name, and a new kind is kept
+// with no change to it.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,18 +8,24 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { ApiError } from "@agentorg/computer-base/error";
-import { Computers } from "@agentorg/computer-provider/computers";
-import type { Isolation, Runtime } from "@agentorg/computer-provider/seam";
+import { Computers } from "@agentorg/computer-computers/computers";
+import type { Isolation, Runtime } from "@agentorg/computer-computers/seam";
 
 // out/test/seam.test.js → the repository.
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-/** The provider's own sources. */
-const PROVIDER = ["computers.ts", "service.ts", "handlers.ts", "running.ts", "seam.ts"];
+/** The provider's own sources: the computers, and the API that answers for them. */
+const PROVIDER = [
+  ["computers", "computers.ts"],
+  ["provider", "service.ts"],
+  ["provider", "handlers.ts"],
+  ["provider", "running.ts"],
+  ["computers", "seam.ts"],
+] as const;
 
 test("the provider reads a kind's name in one place only, an old record's at load, and no part", () => {
   const named: string[] = [];
-  for (const file of PROVIDER) {
-    const text = readFileSync(join(root, "packages", "provider", "src", file), "utf8");
+  for (const [folder, file] of PROVIDER) {
+    const text = readFileSync(join(root, "packages", folder, "src", file), "utf8");
     for (const line of text.split("\n"))
       if (/isolation[^;]*"(none|container)"|"(none|container)"[^;]*isolation/.test(line))
         named.push(`${file}: ${line.trim()}`);

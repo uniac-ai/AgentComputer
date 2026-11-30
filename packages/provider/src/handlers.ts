@@ -3,23 +3,8 @@
 
 import { ApiError } from "@agentorg/computer-base/error";
 import { VERSION } from "@agentorg/computer-base/version";
-import type { operations } from "@agentorg/computer-contract/schema";
-import type { Computers } from "./computers.ts";
-import type { Runtime } from "./seam.ts";
-
-type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;
-type Fields<T> = [NonNullable<T>] extends [never] ? object : NonNullable<T>;
-type Input<K extends keyof operations> = Fields<operations[K]["parameters"]["path"]> &
-  Fields<operations[K]["parameters"]["query"]> &
-  Fields<Json<NonNullable<operations[K]["requestBody"]>>>;
-type Success<R> = R extends { 200: infer A }
-  ? Json<A>
-  : R extends { 201: infer A }
-    ? Json<A>
-    : undefined;
-export type Handlers = {
-  [K in keyof operations]: (input: Input<K>) => Promise<Success<operations[K]["responses"]>>;
-};
+import type { Computers } from "@agentorg/computer-computers/computers";
+import type { Handlers, Runtime } from "@agentorg/computer-computers/seam";
 
 export function createHandlers(computers: Computers, kinds: Runtime[], machine: string): Handlers {
   return {

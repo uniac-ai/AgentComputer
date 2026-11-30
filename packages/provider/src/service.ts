@@ -23,10 +23,13 @@ import { VERSION } from "@agentorg/computer-base/version";
 import { OPENAPI, OPERATIONS, type Operation } from "@agentorg/computer-contract/operations";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
-import { Computers } from "./computers.ts";
+
+// Its own: the computers it answers for, and how it answers.
+
+import { Computers } from "@agentorg/computer-computers/computers";
+import type { Endpoint, Runtime } from "@agentorg/computer-computers/seam";
 import { createHandlers } from "./handlers.ts";
 import { recordOf, running } from "./running.ts";
-import type { Endpoint, Runtime } from "./seam.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
 const WILDCARD = new Set(["0.0.0.0", "::"]);

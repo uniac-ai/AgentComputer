@@ -29,7 +29,7 @@
   },
   "scripts": {
     "generate": "npm run generate --workspace @agentorg/computer-contract",
-    "build": "npm run build --workspace @agentorg/exec --workspace @agentorg/computer-contract --workspace @agentorg/computer-base --workspace @agentorg/computer-browser --workspace @agentorg/computer-screen --workspace @agentorg/computer-inside --workspace @agentorg/computer-provider --workspace @agentorg/computer-this-computer --workspace @agentorg/computer-containers --workspace @agentorg/computer-sdk && tsc -p tsconfig.json && node scripts/bundle.js",
+    "build": "npm run build --workspace @agentorg/exec --workspace @agentorg/computer-contract --workspace @agentorg/computer-base --workspace @agentorg/computer-browser --workspace @agentorg/computer-screen --workspace @agentorg/computer-inside --workspace @agentorg/computer-computers --workspace @agentorg/computer-provider --workspace @agentorg/computer-this-computer --workspace @agentorg/computer-containers --workspace @agentorg/computer-sdk && tsc -p tsconfig.json && node scripts/bundle.js",
     "check": "biome check .",
     "test": "npm run build && node --test --test-timeout=60000 \"out/test/**/*.test.js\""
   },
