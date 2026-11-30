@@ -167,17 +167,20 @@ test("a person types into the agent's command, and stops one", async (t) => {
   await until(() => exited(cat) !== undefined, "the end of its input");
   assert.equal(exec.terminals.list()[0]?.exitCode, 0);
 
-  const sleep = sessionOf(
-    (await client.call("exec_command", { cmd: "sleep 100", yield_time_ms: 250 })).text,
-  );
+  // Each is stopped once it has written that it runs: an interrupt while its shell is still
+  // starting can end it, or be lost, whatever the command would do with it.
+  const running = async (cmd: string, marker: string) => {
+    const answer = await client.call("exec_command", { cmd, yield_time_ms: 250 });
+    await textUntil(client, answer, marker);
+    return sessionOf(answer.text);
+  };
+  const sleep = await running("echo up; exec sleep 100", "up\n");
   await exec.terminals.stop(sleep);
   assert.equal(exec.terminals.list()[1]?.exitCode, 130);
   await exec.terminals.stop(sleep);
 
   // One that ignores the interrupt is killed.
-  const deaf = sessionOf(
-    (await client.call("exec_command", { cmd: "trap '' INT; sleep 100", yield_time_ms: 250 })).text,
-  );
+  const deaf = await running("trap '' INT; echo trapped; sleep 100", "trapped\n");
   await exec.terminals.stop(deaf);
   await until(() => exited(deaf) !== undefined, "the kill");
   assert.equal(exec.terminals.list()[2]?.exitCode, 137);

@@ -74,9 +74,14 @@ for (const [name, connect] of Object.entries(CLIENTS)) {
     const ended = await stdin({ session_id: cat.session_id, chars: "\u0004", yield_time_ms: 5000 });
     assert.equal(ended.exit_code, "0");
 
-    const sleeping = await exec({ cmd: "sleep 100", yield_time_ms: 250 });
+    // Interrupted once it has written that it runs, not while its shell may still be starting.
+    const sleeping = await client.call("exec_command", {
+      cmd: "echo up; exec sleep 100",
+      yield_time_ms: 250,
+    });
+    await textUntil(client, sleeping, "up\n");
     const stopped = await stdin({
-      session_id: sleeping.session_id,
+      session_id: fields(sleeping).session_id,
       chars: "\u0003",
       yield_time_ms: 5000,
     });
