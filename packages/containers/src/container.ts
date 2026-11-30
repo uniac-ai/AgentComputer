@@ -87,6 +87,11 @@ export class ContainerRuntime implements Runtime {
   }
 
   readonly #image: string;
+  /**
+   * The command the image is started with, before its own arguments: the program's, which serves
+   * the computer inside its container.
+   */
+  readonly #command: readonly string[];
   /** The id of that image, as it is now on this machine. */
   #imageId: string | undefined;
   /**
@@ -98,8 +103,9 @@ export class ContainerRuntime implements Runtime {
   /** The machine's name as its person knows it, which a computer's `about` gives in there. */
   readonly #machine: string;
 
-  constructor(image: string, machine: string = hostname()) {
+  constructor(image: string, command: readonly string[], machine: string = hostname()) {
     this.#image = image;
+    this.#command = command;
     this.#machine = machine;
   }
 
@@ -268,7 +274,7 @@ export class ContainerRuntime implements Runtime {
             ]
           : []),
         this.#image,
-        "inside",
+        ...this.#command,
         "--access",
         spec.access,
         // As one argument: a name beginning with "-" would otherwise read as an option.

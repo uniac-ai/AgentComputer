@@ -15,17 +15,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { ApiError } from "@agentorg/computer-base/error";
 import { writePrivate } from "@agentorg/computer-base/store";
-import { browsers, debuggingOn, here, type Where } from "@agentorg/computer-browser/own-browser";
 import type { components } from "@agentorg/computer-contract/schema";
-import { driverApp, infoValue } from "@agentorg/computer-screen/driver-app";
-import {
-  type DriverAt,
-  driverGrants,
-  findDriver,
-  QUIET,
-  quiet,
-  screenCheck,
-} from "@agentorg/computer-screen/screen";
+import { grantArguments, type HostGrant } from "./host-app.ts";
+import type { BrowserPiece, DriverAt, Pieces, Where } from "./pieces.ts";
 import { SWITCHES, type Switch, type Switches } from "./switches.ts";
 
 type Schemas = components["schemas"];
@@ -53,8 +45,8 @@ export interface Machine extends Where {
 }
 
 const exec = promisify(execFile);
-const thisMachine = (): Machine => ({
-  ...here(),
+const thisMachine = (browser: BrowserPiece): Machine => ({
+  ...browser.here(),
   run: async (program, args) => {
     try {
       await exec(program, args, { timeout: 30_000 });
@@ -210,6 +202,7 @@ type Part = { ready: boolean; needs: Need[] };
 const NOTHING: Part = { ready: true, needs: [] };
 
 export class Setup {
+  readonly #pieces: Pieces;
   readonly #switches: Switches;
   readonly #driver: Partial<DriverAt>;
   readonly #browserData: string | undefined;
@@ -219,11 +212,13 @@ export class Setup {
 
   /** `driver` and `browserData` are as `serve` names them: Cua Driver, and the browser's folder. */
   constructor(
+    pieces: Pieces,
     switches: Switches,
     driver: Partial<DriverAt> = {},
     browserData?: string,
-    machine: Machine = thisMachine(),
+    machine: Machine = thisMachine(pieces.browser),
   ) {
+    this.#pieces = pieces;
     this.#switches = switches;
     this.#driver = driver;
     this.#browserData = browserData;
@@ -254,10 +249,13 @@ export class Setup {
    * its two grants, which System Settings lists under the outermost app the driver is inside.
    */
   async #screen(): Promise<Part> {
-    const { readiness, driver, grants } = await screenCheck(this.#driver, this.#machine.platform);
+    const { readiness, driver, grants } = await this.#pieces.screen.screenCheck(
+      this.#driver,
+      this.#machine.platform,
+    );
     if (!driver) return { ready: false, needs: [{ need: "install", state: "missing" }] };
     if (!grants) return { ready: readiness.ready, needs: [] };
-    const app = await driverApp(driver.program);
+    const app = await this.#pieces.screen.driverApp(driver.program);
     const holder = app && { holder: app.name };
     return {
       ready: readiness.ready,
@@ -303,6 +301,7 @@ export class Setup {
 
   /** The person's browser: ready with one on, that is, open with remote debugging on. */
   async #browser(): Promise<Part> {
+    const { browsers, debuggingOn } = this.#pieces.browser;
     const needs = await Promise.all(
       browsers(this.#browserData, this.#machine).map(
         async ({ browser, name, folder, installed }): Promise<Need> => ({
@@ -363,11 +362,12 @@ export class Setup {
     const needs = await this.#needs(capability, need);
     if (this.#machine.platform !== "darwin") return;
     if (capability === "screen") {
-      const driver = findDriver(this.#driver);
+      const driver = this.#pieces.screen.findDriver(this.#driver);
       if (!driver) throw new Error("Cua Driver isn't installed on this machine.");
       // A grant already given is only shown.
       if (needs.some((one) => one.need === need && one.state === "granted")) return;
-      await (driver.socket ? this.#askHost(driver, need) : this.#askScreen(driver));
+      // With the driver found, what the screen needs is its two grants.
+      await (driver.socket ? this.#askHost(driver, need as HostGrant) : this.#askScreen(driver));
     }
     if (capability === "browser") await this.#askBrowser(need);
     if (capability === "files") this.#folders.ask(() => this.#protected(), this.#machine.touch);
@@ -379,6 +379,7 @@ export class Setup {
    * order, Accessibility first. Neither sends telemetry nor checks for updates.
    */
   async #askScreen(driver: DriverAt) {
+    const { driverGrants, driverApp, QUIET, quiet } = this.#pieces.screen;
     const answers = async () => (await driverGrants(driver)).accessibility !== undefined;
     // Started through the system, where the driver is its app's own program.
     const app = await driverApp(driver.program);
@@ -404,9 +405,9 @@ export class Setup {
    * written there, except at the first request of each grant: its request may draw macOS's alert,
    * which macOS draws until the person has answered it once, and whose own button opens the pane.
    */
-  async #askHost(driver: DriverAt, need: NeedName) {
+  async #askHost(driver: DriverAt, need: HostGrant) {
     const host = await this.#request(driver, need);
-    const app = (await infoValue(host.app, "CFBundleIdentifier")) ?? host.app;
+    const app = (await this.#pieces.screen.infoValue(host.app, "CFBundleIdentifier")) ?? host.app;
     const first = !this.#made.has(app, need);
     this.#made.add(app, need);
     if (!first) await this.#pane(need);
@@ -428,15 +429,22 @@ export class Setup {
 
   /**
    * macOS's request for a grant of the app hosting the driver: the app makes it, opened through the
-   * system so that it is the app's own, whatever started the service, with `grant` and the grant.
+   * system so that it is the app's own, whatever started the service, as host-app.ts has it.
    */
-  async #request(driver: DriverAt, need: NeedName) {
-    const host = await driverApp(driver.program);
+  async #request(driver: DriverAt, need: HostGrant) {
+    const host = await this.#pieces.screen.driverApp(driver.program);
     if (!host)
       throw new Error(
         "The app running Cua Driver can't be told from here: the driver isn't inside it.",
       );
-    await this.#machine.run("/usr/bin/open", ["-n", "-g", "-a", host.app, "--args", "grant", need]);
+    await this.#machine.run("/usr/bin/open", [
+      "-n",
+      "-g",
+      "-a",
+      host.app,
+      "--args",
+      ...grantArguments(need),
+    ]);
     return host;
   }
 
@@ -445,7 +453,9 @@ export class Setup {
    * the service was given only the folder of, the person opens themselves.
    */
   async #askBrowser(need: NeedName) {
-    const one = browsers(this.#browserData, this.#machine).find((kind) => kind.browser === need);
+    const one = this.#pieces.browser
+      .browsers(this.#browserData, this.#machine)
+      .find((kind) => kind.browser === need);
     if (!one) return;
     if (!one.installed) throw new Error(`${one.name} isn't installed on this machine.`);
     if (!one.at)

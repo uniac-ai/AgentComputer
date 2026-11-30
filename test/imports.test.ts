@@ -3,8 +3,9 @@
 // and `import()`, so it needs no build. Third-party packages and Node's own are not judged.
 //
 // The provider knows the kinds only by the seam, and each kind knows only the seam of it; this
-// computer may know the parts, a container's kind only the client of what runs inside it. The
-// program's own `src` is where they are put together, and may take any of them.
+// computer may know what runs where a computer is, and is handed the browser and the screen, a
+// container's kind only the client of what runs inside it. The program's own `src` is where they
+// are put together, and may take any of them.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -53,8 +54,6 @@ const MAY: Record<string, string[]> = {
   "@agentorg/computer-this-computer": [
     "@agentorg/computer-provider/seam",
     "@agentorg/computer-inside",
-    "@agentorg/computer-browser",
-    "@agentorg/computer-screen",
     "@agentorg/computer-contract",
     "@agentorg/computer-base",
   ],
