@@ -26,6 +26,7 @@ import { ownBrowser } from "@agentorg/computer-browser/own-browser";
 import { type Machine, Setup } from "@agentorg/computer-this-computer/setup";
 import { Switches } from "@agentorg/computer-this-computer/switches";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { PIECES } from "../src/pieces.ts";
 
 type Sdk = typeof import("@agentorg/computer-sdk");
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -169,7 +170,13 @@ test("the terminal and files need nothing, and the screen needs the driver and, 
   writeFileSync(answering, "");
   const app = join(folder, "Example Computer Use.app");
   const driver = driverAt(join(app, "Contents", "MacOS", "cua-driver"), answering);
-  const mac = new Setup(switches, { program: driver }, undefined, machine("darwin", folder).stands);
+  const mac = new Setup(
+    PIECES,
+    switches,
+    { program: driver },
+    undefined,
+    machine("darwin", folder).stands,
+  );
   assert.deepEqual(await needsOf(mac, "terminal"), []);
   // On a Mac, the folders macOS protects, not yet asked for.
   assert.deepEqual(await needsOf(mac, "files"), [{ need: "folders", state: "unknown" }]);
@@ -187,7 +194,13 @@ test("the terminal and files need nothing, and the screen needs the driver and, 
   );
   assert.deepEqual(
     await needsOf(
-      new Setup(switches, { program: carried }, undefined, machine("darwin", folder).stands),
+      new Setup(
+        PIECES,
+        switches,
+        { program: carried },
+        undefined,
+        machine("darwin", folder).stands,
+      ),
       "screen",
     ),
     [
@@ -199,7 +212,7 @@ test("the terminal and files need nothing, and the screen needs the driver and, 
   const bare = driverAt(join(folder, "bin", "cua-driver"), answering);
   assert.deepEqual(
     await needsOf(
-      new Setup(switches, { program: bare }, undefined, machine("darwin", folder).stands),
+      new Setup(PIECES, switches, { program: bare }, undefined, machine("darwin", folder).stands),
       "screen",
     ),
     [
@@ -209,6 +222,7 @@ test("the terminal and files need nothing, and the screen needs the driver and, 
   );
   // Granted, each is still listed, and the screen is ready.
   const granted = new Setup(
+    PIECES,
     switches,
     { program: driverAt(join(folder, "granted", "cua-driver"), answering, true) },
     undefined,
@@ -220,6 +234,7 @@ test("the terminal and files need nothing, and the screen needs the driver and, 
   ]);
   assert.equal(await readyOf(granted, "screen"), true);
   const linux = new Setup(
+    PIECES,
     switches,
     { program: driver },
     undefined,
@@ -228,6 +243,7 @@ test("the terminal and files need nothing, and the screen needs the driver and, 
   assert.deepEqual(await needsOf(linux, "screen"), []);
   assert.equal(await readyOf(linux, "screen"), true);
   const none = new Setup(
+    PIECES,
     switches,
     { program: join(folder, "none") },
     undefined,
@@ -242,7 +258,7 @@ test("the browser lists Chrome and Edge, each as it stands, and is ready with on
   const switches = new Switches(home, false);
   mkdirSync(join(home, "Applications", "Google Chrome.app"), { recursive: true });
   mkdirSync(join(home, "Applications", "Microsoft Edge.app"), { recursive: true });
-  const setup = new Setup(switches, undefined, undefined, machine("darwin", home).stands);
+  const setup = new Setup(PIECES, switches, undefined, undefined, machine("darwin", home).stands);
   assert.deepEqual(await needsOf(setup, "browser"), [
     { need: "chrome", name: "Chrome", state: "off" },
     { need: "edge", name: "Edge", state: "off" },
@@ -254,12 +270,24 @@ test("the browser lists Chrome and Edge, each as it stands, and is ready with on
     { need: "edge", name: "Edge", state: "on" },
   ]);
   assert.equal(await readyOf(setup, "browser"), true);
-  const none = new Setup(switches, undefined, undefined, machine("darwin", folderOf(t)).stands);
+  const none = new Setup(
+    PIECES,
+    switches,
+    undefined,
+    undefined,
+    machine("darwin", folderOf(t)).stands,
+  );
   assert.deepEqual(await needsOf(none, "browser"), [
     { need: "chrome", name: "Chrome", state: "missing" },
     { need: "edge", name: "Edge", state: "missing" },
   ]);
-  const named = new Setup(switches, undefined, join(home, "named"), machine("darwin", home).stands);
+  const named = new Setup(
+    PIECES,
+    switches,
+    undefined,
+    join(home, "named"),
+    machine("darwin", home).stands,
+  );
   assert.deepEqual(await needsOf(named, "browser"), [
     { need: "named", name: "the browser", state: "off" },
   ]);
@@ -286,7 +314,7 @@ test("turning the screen on asks nothing of Cua Driver's own app; asking for a g
   // Its app, once open, answers for the grants.
   const mac = machine("darwin", folder, () => writeFileSync(answering, ""));
   const switches = new Switches(folder, true);
-  const setup = new Setup(switches, { program: driver }, undefined, mac.stands);
+  const setup = new Setup(PIECES, switches, { program: driver }, undefined, mac.stands);
   // Its own grant window is a window: it waits for the person's click.
   await setup.set("screen", true);
   await setup.ask("screen");
@@ -312,7 +340,7 @@ test("turning the screen on asks nothing of Cua Driver's own app; asking for a g
   ]);
   // Asked again, while its app answers: only the grant.
   mac.ran.length = 0;
-  await new Setup(switches, { program: driver }, undefined, mac.stands).ask(
+  await new Setup(PIECES, switches, { program: driver }, undefined, mac.stands).ask(
     "screen",
     "screen-recording",
   );
@@ -325,7 +353,7 @@ test("turning the browser on or off opens nothing; asking for one opens it at it
   mkdirSync(chrome, { recursive: true });
   const mac = machine("darwin", home);
   const switches = new Switches(home, true);
-  const setup = new Setup(switches, undefined, undefined, mac.stands);
+  const setup = new Setup(PIECES, switches, undefined, undefined, mac.stands);
   await setup.set("browser", true);
   await setup.ask("browser");
   assert.equal(switches.on("browser"), true);
@@ -345,7 +373,13 @@ test("for Cua Driver's own app each grant is asked for by itself, opening no pan
   const driver = driverAt(join(folder, "bin", "cua-driver"), answering);
   const pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
   const mac = machine("darwin", folder);
-  const setup = new Setup(new Switches(folder, true), { program: driver }, undefined, mac.stands);
+  const setup = new Setup(
+    PIECES,
+    new Switches(folder, true),
+    { program: driver },
+    undefined,
+    mac.stands,
+  );
   await setup.ask("screen", "screen-recording");
   assert.deepEqual(mac.ran, [[driver, ["permissions", "grant"]]]);
   // Its pane, on the person's own choice, whether it is missing or not.
@@ -355,7 +389,13 @@ test("for Cua Driver's own app each grant is asked for by itself, opening no pan
   // Granted, asking does nothing; its pane still opens when asked to.
   const granted = driverAt(join(folder, "granted", "cua-driver"), answering, true);
   const done = machine("darwin", folder);
-  const given = new Setup(new Switches(folder, true), { program: granted }, undefined, done.stands);
+  const given = new Setup(
+    PIECES,
+    new Switches(folder, true),
+    { program: granted },
+    undefined,
+    done.stands,
+  );
   await given.ask("screen", "accessibility");
   assert.deepEqual(done.ran, []);
   await given.settings("screen", "accessibility");
@@ -381,10 +421,13 @@ test("for Cua Driver's own app each grant is asked for by itself, opening no pan
   // Off macOS there is no grant, and so no pane.
   const linux = machine("linux", folder);
   await assert.rejects(
-    new Setup(new Switches(folder, true), { program: driver }, undefined, linux.stands).settings(
-      "screen",
-      "accessibility",
-    ),
+    new Setup(
+      PIECES,
+      new Switches(folder, true),
+      { program: driver },
+      undefined,
+      linux.stands,
+    ).settings("screen", "accessibility"),
     { status: 409, message: 'There\'s no "accessibility" for screen here.' },
   );
   assert.deepEqual(linux.ran, []);
@@ -393,6 +436,7 @@ test("for Cua Driver's own app each grant is asked for by itself, opening no pan
     message: 'There\'s no "accessibility" for files here.',
   });
   const none = new Setup(
+    PIECES,
     new Switches(folder, true),
     { program: join(folder, "none") },
     undefined,
@@ -410,6 +454,7 @@ test("a driver an app runs embedded is read, and asked for, through that app", a
   const driver = driverAt(join(app, "Contents", "Resources", "cua-driver"), join(folder, "never"));
   const mac = machine("darwin", folder);
   const setup = new Setup(
+    PIECES,
     new Switches(folder, true),
     { program: driver, socket: "/tmp/host.sock" },
     undefined,
@@ -438,6 +483,7 @@ test("a driver an app runs embedded is read, and asked for, through that app", a
     "caller",
   );
   const notHosted = new Setup(
+    PIECES,
     new Switches(folder, true),
     { program: other, socket: "/tmp/host.sock" },
     undefined,
@@ -470,7 +516,7 @@ test("the screen's switch asks nothing, and each grant's click asks again, its p
   ];
   const mac = machine("darwin", folder);
   const switches = new Switches(folder, true);
-  const setup = new Setup(switches, hosted, undefined, mac.stands);
+  const setup = new Setup(PIECES, switches, hosted, undefined, mac.stands);
   await setup.set("screen", true);
   assert.equal(switches.on("screen"), true);
   // Neither the switch nor a click that names no need asks for anything.
@@ -491,7 +537,7 @@ test("the screen's switch asks nothing, and each grant's click asks again, its p
   await setup.ask("screen", "accessibility");
   assert.deepEqual(mac.ran, [opened("accessibility")]);
   await setup.ask("screen", "accessibility");
-  await new Setup(new Switches(folder, true), hosted, undefined, mac.stands).ask(
+  await new Setup(PIECES, new Switches(folder, true), hosted, undefined, mac.stands).ask(
     "screen",
     "accessibility",
   );
@@ -514,6 +560,7 @@ test("the screen's switch asks nothing, and each grant's click asks again, its p
   );
   mac.ran.length = 0;
   await new Setup(
+    PIECES,
     new Switches(folder, true),
     { program: theirs, socket: "/tmp/host.sock" },
     undefined,
@@ -549,12 +596,12 @@ test("requests made are kept by the hosting app's bundle identifier, wherever th
   const first = at("First");
   const moved = at("Moved");
   const mac = machine("darwin", folder);
-  await new Setup(new Switches(folder, true), first.hosted, undefined, mac.stands).ask(
+  await new Setup(PIECES, new Switches(folder, true), first.hosted, undefined, mac.stands).ask(
     "screen",
     "accessibility",
   );
   // The same identifier in another place has been asked: its pane opens as well.
-  await new Setup(new Switches(folder, true), moved.hosted, undefined, mac.stands).ask(
+  await new Setup(PIECES, new Switches(folder, true), moved.hosted, undefined, mac.stands).ask(
     "screen",
     "accessibility",
   );
@@ -578,6 +625,7 @@ test("on any macOS the screen's switch asks nothing, and Screen Recording waits 
   const driver = driverAt(join(app, "Contents", "Resources", "cua-driver"), join(folder, "never"));
   const mac = machine("darwin", folder);
   const setup = new Setup(
+    PIECES,
     new Switches(folder, true),
     { program: driver, socket: "/tmp/host.sock" },
     undefined,
@@ -604,7 +652,7 @@ test("each browser is asked for by itself, at its own switch", async (t) => {
   const edge = join(home, "Applications", "Microsoft Edge.app");
   mkdirSync(edge, { recursive: true });
   const mac = machine("darwin", home);
-  const setup = new Setup(new Switches(home, true), undefined, undefined, mac.stands);
+  const setup = new Setup(PIECES, new Switches(home, true), undefined, undefined, mac.stands);
   await setup.ask("browser", "edge");
   assert.deepEqual(mac.ran, [["/usr/bin/open", ["-a", edge, "edge://inspect/#remote-debugging"]]]);
   await assert.rejects(setup.ask("browser", "chrome"), {
@@ -617,7 +665,13 @@ test("turning the screen on without Cua Driver asks nothing, and answers", async
   const folder = folderOf(t);
   const mac = machine("darwin", folder);
   const switches = new Switches(folder, true);
-  const setup = new Setup(switches, { program: join(folder, "none") }, undefined, mac.stands);
+  const setup = new Setup(
+    PIECES,
+    switches,
+    { program: join(folder, "none") },
+    undefined,
+    mac.stands,
+  );
   await setup.set("screen", true);
   assert.equal(switches.on("screen"), true);
   assert.deepEqual(mac.ran, []);
@@ -628,10 +682,13 @@ test("off macOS turning a part on asks nothing", async (t) => {
   const folder = folderOf(t);
   const linux = machine("linux", folder);
   const driver = driverAt(join(folder, "bin", "cua-driver"), join(folder, "answering"));
-  await new Setup(new Switches(folder, true), { program: driver }, undefined, linux.stands).set(
-    "screen",
-    true,
-  );
+  await new Setup(
+    PIECES,
+    new Switches(folder, true),
+    { program: driver },
+    undefined,
+    linux.stands,
+  ).set("screen", true);
   assert.deepEqual(linux.ran, []);
 });
 
@@ -646,6 +703,7 @@ test("a step that can't be started leaves the part on, and says why", async (t) 
   );
   // The switch asks for nothing, so there is nothing to fail: it is on.
   await new Setup(
+    PIECES,
     switches,
     { program: driver, socket: "/tmp/host.sock" },
     undefined,
@@ -654,12 +712,12 @@ test("a step that can't be started leaves the part on, and says why", async (t) 
   assert.deepEqual(failing.ran, []);
   assert.equal(switches.on("screen"), true);
   await assert.rejects(
-    new Setup(switches, undefined, undefined, failing.stands).ask("browser", "chrome"),
+    new Setup(PIECES, switches, undefined, undefined, failing.stands).ask("browser", "chrome"),
     { status: 409, message: "No application knows how to open it." },
   );
   // One the service was given only the folder of, the person opens: turning it on opens nothing,
   // and asking for it says so.
-  const named = new Setup(switches, undefined, join(home, "named"), failing.stands);
+  const named = new Setup(PIECES, switches, undefined, join(home, "named"), failing.stands);
   await named.set("browser", true);
   await assert.rejects(named.ask("browser", "named"), {
     status: 409,
@@ -850,7 +908,7 @@ test("on a Mac the files list the folders macOS protects as one need, each read 
     lists: { [clouds]: [".DS_Store", "Dropbox"], "/Volumes": ["Macintosh HD", "USB"] },
   });
   const switches = new Switches(folder, false);
-  const setup = new Setup(switches, undefined, undefined, mac.stands);
+  const setup = new Setup(PIECES, switches, undefined, undefined, mac.stands);
   // Turning the files on reads nothing.
   await setup.set("files", true);
   assert.deepEqual(mac.touched, []);
@@ -882,7 +940,7 @@ test("on a Mac the files list the folders macOS protects as one need, each read 
   assert.equal(await readyOf(setup, "files"), true);
   assert.deepEqual(mac.ran, []);
   // Kept across a restart.
-  const again = new Setup(switches, undefined, undefined, mac.stands);
+  const again = new Setup(PIECES, switches, undefined, undefined, mac.stands);
   assert.deepEqual(await needsOf(again, "files"), needs);
   // A refused one is switched on again in its pane, on the person's click.
   await again.settings("files", "folders");
@@ -894,14 +952,20 @@ test("on a Mac the files list the folders macOS protects as one need, each read 
   ]);
   // Asked again with all read, they are granted.
   const allowed = machine("darwin", home);
-  const later = new Setup(switches, undefined, undefined, allowed.stands);
+  const later = new Setup(PIECES, switches, undefined, undefined, allowed.stands);
   await later.ask("files", "folders");
   for (let i = 0; (await needsOf(later, "files"))?.[0]?.state !== "granted" && i < 100; i++)
     await sleep(20);
   assert.deepEqual(await needsOf(later, "files"), [{ need: "folders", state: "granted" }]);
   // Off macOS the files need nothing, and nothing is read.
   const linux = machine("linux", home);
-  const off = new Setup(new Switches(folderOf(t), true), undefined, undefined, linux.stands);
+  const off = new Setup(
+    PIECES,
+    new Switches(folderOf(t), true),
+    undefined,
+    undefined,
+    linux.stands,
+  );
   assert.deepEqual(await needsOf(off, "files"), []);
   await assert.rejects(off.ask("files", "folders"), {
     status: 409,

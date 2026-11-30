@@ -48,10 +48,11 @@ export async function running(data: string, said = recorded(data)): Promise<Runn
 }
 
 /**
- * Start the service in the background, as `serve` with these arguments, and give it once it
- * answers. One that is already running for this data folder is given as it is.
+ * Start the service in the background: `serve`, the program's command line that serves, with these
+ * arguments. Give it once it answers. One that is already running for this data folder is given as
+ * it is.
  */
-export async function up(data: string, program: string, args: string[]): Promise<Running> {
+export async function up(data: string, serve: readonly string[], args: string[]): Promise<Running> {
   const already = await running(data);
   if (already) return already;
   const log = join(privateFolder(data), "service.log");
@@ -65,7 +66,8 @@ export async function up(data: string, program: string, args: string[]): Promise
   const from = statSync(log, { throwIfNoEntry: false })?.size ?? 0;
   const out = openSync(log, "a", 0o600);
   // In a session of its own, so it stays when whoever started it goes.
-  const child = spawn(process.execPath, [program, "serve", ...args], {
+  const [command, ...given] = serve;
+  const child = spawn(command as string, [...given, ...args], {
     detached: true,
     stdio: ["ignore", out, out],
   });

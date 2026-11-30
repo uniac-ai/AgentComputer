@@ -37,6 +37,7 @@ import { personCall, ScreenLive } from "@agentorg/computer-screen/screen-live";
 import { ThisComputer } from "@agentorg/computer-this-computer/this-computer";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { WebSocket } from "ws";
+import { PIECES } from "../src/pieces.ts";
 
 type Sdk = typeof import("@agentorg/computer-sdk");
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -69,8 +70,13 @@ esac
   // A browser folder of its own, so that the machine's own browsers aren't read.
   const runtime = (program: string) =>
     new ThisComputer(
-      // No computer is started here, so no browser, and the program is never run.
-      { path: join(folder, "no-browser"), sandbox: false, program: [process.execPath] },
+      PIECES,
+      // No computer is started here, so no browser, and its command lines are never run.
+      {
+        path: join(folder, "no-browser"),
+        sandbox: false,
+        commands: { host: [process.execPath], mcp: [process.execPath] },
+      },
       { program },
       join(folder, "browser-data"),
     );

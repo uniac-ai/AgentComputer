@@ -7,6 +7,7 @@ import type { Duplex } from "node:stream";
 import { ApiError } from "@agentorg/computer-base/error";
 import { digestOf, privateFolder, sameToken } from "@agentorg/computer-base/store";
 import { VERSION } from "@agentorg/computer-base/version";
+import type { BrowserCommands } from "@agentorg/computer-browser/browser";
 import type { components } from "@agentorg/computer-contract/schema";
 import {
   INNER_PORT,
@@ -23,14 +24,14 @@ type Access = components["schemas"]["Access"];
 const BROWSER = "/opt/browsers/headless-shell";
 
 export async function serveInside({
-  program,
+  browserCommands: commands,
   ...options
 }: {
   access: Access;
   browser: boolean;
   name: string;
-  /** How the program is run, which runs the browser. */
-  program: readonly string[];
+  /** The command lines the browser starts, as the program gives them. */
+  browserCommands: BrowserCommands;
 }) {
   const token = process.env[INNER_TOKEN_VARIABLE];
   if (!token) throw new Error(`${INNER_TOKEN_VARIABLE} is not set.`);
@@ -56,7 +57,7 @@ export async function serveInside({
         process.exit(1);
       },
     },
-    { browser: { path: BROWSER, sandbox: false, program }, contained: true },
+    { browser: { path: BROWSER, sandbox: false, commands }, contained: true },
   );
 
   const route = async (request: IncomingMessage, response: ServerResponse) => {

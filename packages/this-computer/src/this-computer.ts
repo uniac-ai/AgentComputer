@@ -7,9 +7,6 @@ import type { IncomingMessage } from "node:http";
 import { hostname } from "node:os";
 import type { Duplex } from "node:stream";
 import { VERSION } from "@agentorg/computer-base/version";
-import type { BrowserConfig } from "@agentorg/computer-browser/browser";
-import { ownBrowser } from "@agentorg/computer-browser/own-browser";
-import { channelProgram, DEFAULT_CHANNEL, playwright } from "@agentorg/computer-browser/playwright";
 import type { components } from "@agentorg/computer-contract/schema";
 import { TOOLS } from "@agentorg/computer-inside/client";
 import { type Computer, startComputer } from "@agentorg/computer-inside/computer";
@@ -23,14 +20,8 @@ import type {
   Runtime,
   RuntimeEvents,
 } from "@agentorg/computer-provider/seam";
-import {
-  type DriverAt,
-  findDriver,
-  onlyGrantsMissing,
-  SCREEN_TOOLS,
-  screenCheck,
-} from "@agentorg/computer-screen/screen";
 import { Connections } from "./connection.ts";
+import type { BrowserConfig, BrowserPiece, DriverAt, Pieces, ScreenCheck } from "./pieces.ts";
 import { Setup } from "./setup.ts";
 import type { Switch, Switches } from "./switches.ts";
 
@@ -44,7 +35,10 @@ export const NOT_HERE =
 const readiness = (found: { ready: boolean; reason?: string }): Schemas["Readiness"] =>
   found.ready ? { ready: true } : { ready: false, reason: found.reason as string };
 
-function browserProgram(config: BrowserConfig): Schemas["Readiness"] {
+function browserProgram(
+  { DEFAULT_CHANNEL, playwright, channelProgram }: BrowserPiece,
+  config: BrowserConfig,
+): Schemas["Readiness"] {
   const channel = config.browser ?? DEFAULT_CHANNEL;
   let path: string | undefined;
   try {
@@ -69,6 +63,8 @@ function browserProgram(config: BrowserConfig): Schemas["Readiness"] {
 const SCREEN_WAIT_MS = 1_000;
 
 export class ThisComputer implements Runtime {
+  /** The browser and the screen, as the program hands them in. */
+  readonly #pieces: Pieces;
   readonly #config: BrowserConfig;
   /** Cua Driver as it was named, if it was; otherwise it is looked for. */
   readonly #screenDriver: Partial<DriverAt>;
@@ -88,7 +84,7 @@ export class ThisComputer implements Runtime {
     reason: "Cua Driver is being looked for.",
     at: 0,
   };
-  #checking: ReturnType<typeof screenCheck> | undefined;
+  #checking: Promise<ScreenCheck> | undefined;
   /** Who acts on this machine's files: shared by the computers attached to it. */
   readonly #machine = new Board();
   /** Its computers running now: who acts on them is answered here. */
@@ -108,18 +104,20 @@ export class ThisComputer implements Runtime {
     "A computer with no isolation is no longer made. Attach this computer, or make a container.";
 
   constructor(
+    pieces: Pieces,
     config: BrowserConfig,
     screenDriver: Partial<DriverAt> = {},
     ownBrowserData?: string,
     switches?: Switches,
     machineName: string = hostname(),
   ) {
+    this.#pieces = pieces;
     this.#machineName = machineName;
     this.#ownBrowserData = ownBrowserData;
     this.#switches = switches;
     this.#config = config;
     this.#screenDriver = screenDriver;
-    this.#setup = switches && new Setup(switches, screenDriver, ownBrowserData);
+    this.#setup = switches && new Setup(pieces, switches, screenDriver, ownBrowserData);
     void this.#checkScreen();
   }
 
@@ -134,7 +132,10 @@ export class ThisComputer implements Runtime {
   }
 
   tools({ access }: { access: Access }) {
-    return { computer: access === "none" ? [] : TOOLS[access], screen: SCREEN_TOOLS };
+    return {
+      computer: access === "none" ? [] : TOOLS[access],
+      screen: this.#pieces.screen.SCREEN_TOOLS,
+    };
   }
 
   /** The operations this machine answers: its setup, who is connected, and who is acting. */
@@ -189,7 +190,7 @@ export class ThisComputer implements Runtime {
   }
 
   #checkScreen() {
-    this.#checking ??= screenCheck(this.#screenDriver).then((checked) => {
+    this.#checking ??= this.#pieces.screen.screenCheck(this.#screenDriver).then((checked) => {
       this.#screen = { ...checked.readiness, at: Date.now() };
       this.#checking = undefined;
       return checked;
@@ -240,7 +241,7 @@ export class ThisComputer implements Runtime {
   /** Cua Driver as it is found now: where it was named or found, or where it was to be. */
   #driverNow(): DriverAt {
     return (
-      findDriver(this.#screenDriver) ?? {
+      this.#pieces.screen.findDriver(this.#screenDriver) ?? {
         ...this.#screenDriver,
         program: this.#screenDriver.program ?? "cua-driver",
       }
@@ -257,7 +258,7 @@ export class ThisComputer implements Runtime {
     // person switched off isn't checked.
     const [screen, own] = await Promise.all([
       this.#switches?.refused("screen") ? { ready: false } : this.#screenNow(),
-      ownBrowser(this.#ownBrowserData),
+      this.#pieces.browser.ownBrowser(this.#ownBrowserData),
     ]);
     const offered: Offer = {
       ready: true,
@@ -268,7 +269,7 @@ export class ThisComputer implements Runtime {
         { capability: "screen", ...unless("screen", screen) },
       ],
       browsers: [
-        { kind: "headless", ...browserProgram(this.#config) },
+        { kind: "headless", ...browserProgram(this.#pieces.browser, this.#config) },
         // The person's own, which only this computer has.
         { kind: "own" as const, ...unless("browser", readiness(own)) },
       ],
@@ -295,7 +296,7 @@ export class ThisComputer implements Runtime {
       {
         board: this.#machine,
         refused: this.#switches ? (part) => this.#switches?.refused(part) : undefined,
-        ownBrowser: () => ownBrowser(this.#ownBrowserData),
+        ownBrowser: () => this.#pieces.browser.ownBrowser(this.#ownBrowserData),
         screen: async () => {
           const checked = await this.#checkScreen();
           const { readiness: ready, driver } = checked;
@@ -305,7 +306,7 @@ export class ThisComputer implements Runtime {
             (ready.ready && driver ? undefined : (ready.reason ?? "The screen isn't ready."));
           return {
             why,
-            strict: off !== undefined || !onlyGrantsMissing(checked),
+            strict: off !== undefined || !this.#pieces.screen.onlyGrantsMissing(checked),
             at: () => this.#driverNow(),
             refused: () => this.#screenRefused(),
             lends: this.#switches?.lends ?? false,

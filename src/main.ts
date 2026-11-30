@@ -14,9 +14,19 @@ import { serve } from "@agentorg/computer-provider/service";
 import { Computer, type CreateOpts, type LiveMode, type LiveSurface } from "@agentorg/computer-sdk";
 import { Switches } from "@agentorg/computer-this-computer/switches";
 import { ThisComputer } from "@agentorg/computer-this-computer/this-computer";
+import { PIECES } from "./pieces.ts";
 
-/** How this program is run: Node and its file. The browser runs it as its host and its MCP server. */
+/** How this program is run: Node and its file. */
 const PROGRAM = [process.execPath, fileURLToPath(import.meta.url)];
+/** The command lines of this program's that the browser starts: its host, and its MCP server. */
+const BROWSER_COMMANDS = {
+  host: [...PROGRAM, "browser-host"],
+  mcp: [...PROGRAM, "browser-mcp"],
+};
+/** This program's command the containers' image is started with, after the image's own entry. */
+const INSIDE = ["inside"];
+/** This program's command line that serves, as `up` starts it in the background. */
+const SERVE = [process.execPath, process.argv[1] as string, "serve"];
 
 const USAGE = `Usage: agentcomputer <command> [--data DIR]
 
@@ -148,7 +158,7 @@ async function main() {
     // `serve` gets the same arguments, less the one word.
     const given = process.argv.slice(2);
     given.splice(tokens.find((token) => token.kind === "positional")?.index as number, 1);
-    return out(await up(data, process.argv[1] as string, given));
+    return out(await up(data, SERVE, given));
   }
   if (command === "down") return down(data);
   // These two are a computer's: with its id forgotten they stop nothing and say whose they are.
@@ -205,7 +215,12 @@ async function main() {
       kinds: [
         // This computer, which holds what this machine needs set up for it to reach all of it.
         new ThisComputer(
-          { browser: values["browser-name"], path: values["browser-path"], program: PROGRAM },
+          PIECES,
+          {
+            browser: values["browser-name"],
+            path: values["browser-path"],
+            commands: BROWSER_COMMANDS,
+          },
           screenDriver,
           values["own-browser-data"],
           switches,
@@ -214,7 +229,7 @@ async function main() {
         // Lending this machine only, it makes no computers.
         ...(values.lend
           ? []
-          : [new ContainerRuntime(values.image ?? `${IMAGE}:${VERSION}`, machine)]),
+          : [new ContainerRuntime(values.image ?? `${IMAGE}:${VERSION}`, INSIDE, machine)]),
       ],
     });
   }
@@ -241,7 +256,7 @@ async function main() {
       access: values.access as CreateOpts["access"],
       browser: values.browser === true,
       name: values.name,
-      program: PROGRAM,
+      browserCommands: BROWSER_COMMANDS,
     });
   }
   const connection = connectionTo(data);

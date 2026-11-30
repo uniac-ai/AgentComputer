@@ -11,6 +11,11 @@
       "types": "./dist/connection.d.ts",
       "default": "./dist/connection.js"
     },
+    "./pieces": {
+      "agentcomputer-source": "./src/pieces.ts",
+      "types": "./dist/pieces.d.ts",
+      "default": "./dist/pieces.js"
+    },
     "./setup": {
       "agentcomputer-source": "./src/setup.ts",
       "types": "./dist/setup.d.ts",

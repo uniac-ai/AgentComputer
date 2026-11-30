@@ -110,7 +110,14 @@ test("unbundled, the browser runs the program it is given, as its own package's 
     mkdtempSync(join(process.env.AGENTCOMPUTER_TEST_ROOT ?? tmpdir(), "ac-")),
   );
   const browser = new Browser(
-    { path: BROWSER, browser: "chromium", program: [process.execPath, CLI] },
+    {
+      path: BROWSER,
+      browser: "chromium",
+      commands: {
+        host: [process.execPath, CLI, "browser-host"],
+        mcp: [process.execPath, CLI, "browser-mcp"],
+      },
+    },
     folder,
     folder,
     false,

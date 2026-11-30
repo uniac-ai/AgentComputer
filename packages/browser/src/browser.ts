@@ -41,11 +41,17 @@ export interface BrowserConfig {
   sandbox?: boolean | undefined;
   /** Where the person's own browser is reached: it is theirs, connected to, never started here. */
   connect?: string | undefined;
-  /**
-   * How the program is run, which also runs the browser host and the browser's MCP server: Node
-   * and the program's file, as the program gives them.
-   */
-  program: readonly string[];
+  /** The command lines it starts, as the program gives them. */
+  commands: BrowserCommands;
+}
+
+/**
+ * The command lines that start a browser's two processes, each before its own arguments: its host,
+ * which starts the browser and shares it on a Unix socket, and its MCP server, attached to that.
+ */
+export interface BrowserCommands {
+  host: readonly string[];
+  mcp: readonly string[];
 }
 
 /** What the proxy asks of the live view, where a person may answer what a page asks. */
@@ -196,12 +202,11 @@ export class Browser {
         exited();
       }
     };
-    const [command, ...program] = config.program;
+    const [host, ...hostArgs] = config.commands.host;
     this.#host = spawn(
-      command as string,
+      host as string,
       [
-        ...program,
-        "browser-host",
+        ...hostArgs,
         "--profile",
         join(folder, "profile"),
         ...(config.path
@@ -234,11 +239,11 @@ export class Browser {
       (endpoint) =>
         new Promise<ReturnType<typeof socketFetch>>((done, failed) => {
           if (this.#stopping) return failed(new Error("It stopped."));
+          const [command, ...args] = config.commands.mcp;
           const mcp = spawn(
             command as string,
             [
-              ...program,
-              "browser-mcp",
+              ...args,
               "--endpoint",
               endpoint,
               "--output",
