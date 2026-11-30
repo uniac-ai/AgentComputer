@@ -8,19 +8,19 @@ The AgentOrg Mac app's window: whether AgentOrg has connected, and "Agent Contro
 
 The page knows the app only through one interface, `Mac` in [src/mac.ts](src/mac.ts). The app holds the service's control token, so the page never sees it.
 
-| The page calls              | What the app answers from                                                                                  |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `setup()`                   | the service's `GET /v1/setup`                                                                              |
-| `setSwitch(capability, on)` | `PUT /v1/setup/{capability}`; a 409 rejects with its `{ code, message }`, which the card shows as its line |
-| `ask(capability, need?)`    | `POST /v1/setup/{capability}/ask`: a row's Set up, on the person's click; a 409 the same way               |
-| `openSettings(need)`        | `POST /v1/setup/screen/settings`: one grant's pane in System Settings; the window doesn't call it          |
-| `openLoginItems()`          | the app itself: System Settings at Login Items, on the person's click                                      |
-| `connection()`              | `GET /v1/connection`                                                                                       |
-| `computers()`               | `GET /v1/computers`, those running or starting: each one's `name`, and `metadata.agent`, the agent's id    |
-| `acting()`                  | `GET /v1/acting`                                                                                           |
-| `appState()`                | the app itself: `starting`, `running`, `starting again` or `turned off` (not allowed in the background)    |
-| `onChanged(listener)`       | the app's event when its state changes                                                                     |
-| `fit(height)`               | the app sets the window's height to the page's, as the design's window fits its content                    |
+| The page calls              | What the app answers from                                                                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `setup()`                   | the service's `GET /v1/setup`                                                                                                                          |
+| `setSwitch(capability, on)` | `PUT /v1/setup/{capability}`, which answers with each part: the service refuses no switch                                                              |
+| `ask(capability, need?)`    | `POST /v1/setup/{capability}/ask`: a row's Set up, on the person's click; a 409 rejects with its `{ code, message }`, which the card shows as its line |
+| `openSettings(need)`        | `POST /v1/setup/screen/settings`: one grant's pane in System Settings; the window doesn't call it                                                      |
+| `openLoginItems()`          | the app itself: System Settings at Login Items, on the person's click                                                                                  |
+| `connection()`              | `GET /v1/connection`                                                                                                                                   |
+| `computers()`               | `GET /v1/computers`, those running or starting: each one's `name`, and `metadata.agent`, the agent's id                                                |
+| `acting()`                  | `GET /v1/acting`                                                                                                                                       |
+| `appState()`                | the app itself: `starting`, `running`, `starting again` or `turned off` (not allowed in the background)                                                |
+| `onChanged(listener)`       | the app's event when its state changes                                                                                                                 |
+| `fit(height)`               | the app sets the window's height to the page's, as the design's window fits its content                                                                |
 
 The page reads every part every 2 seconds while the window shows, at once on focus, and at once when the app says something changed. What doesn't answer keeps its last reading, and while the app starts the driver again, the cards keep theirs. Until the first reading, the window shows only its title bar; with none after 5 seconds, it shows "Starting again", with the cards greyed. Turned off, it shows "Not allowed in the background" at once, with the cards greyed and "Open Login Items".
 

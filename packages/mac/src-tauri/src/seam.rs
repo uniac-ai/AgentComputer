@@ -589,11 +589,28 @@ mod tests {
         (url, heard)
     }
 
-    #[test]
-    fn the_commands_read_the_service_from_its_record_with_its_token() {
-        // The only test that reaches the record, found through HOME, so its steps go in order.
+    /// The record is found through HOME, which every test shares, so the tests that reach it take
+    /// turns, each starting as the app does: with no record, and no answer yet.
+    fn the_record() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: Mutex<()> = Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         crate::test_home();
         let _ = fs::remove_dir_all(data());
+        ANSWERED.store(false, Ordering::Relaxed);
+        turn
+    }
+
+    /// The record's address, with its control token, which the page never sees.
+    fn record(url: &str) {
+        fs::create_dir_all(data()).unwrap();
+        let kept = json!({ "url": url, "pid": 1 }).to_string();
+        fs::write(data().join("server.json"), kept).unwrap();
+        fs::write(data().join("control-token"), "the-token\n").unwrap();
+    }
+
+    #[test]
+    fn the_commands_read_the_service_from_its_record_with_its_token() {
+        let _turn = the_record();
         use tauri::async_runtime::block_on as run;
 
         // No record: no service to answer, and the app is starting.
@@ -603,12 +620,6 @@ mod tests {
         assert_eq!(run(app_state()), "starting");
 
         // The record's address, with its control token, which the page never sees.
-        let record = |url: &str| {
-            fs::create_dir_all(data()).unwrap();
-            let kept = json!({ "url": url, "pid": 1 }).to_string();
-            fs::write(data().join("server.json"), kept).unwrap();
-            fs::write(data().join("control-token"), "the-token\n").unwrap();
-        };
         let (url, heard) = service_answering("200 OK", r#"{"capabilities":[]}"#);
         record(&url);
         assert_eq!(run(setup()).ok(), Some(json!({ "capabilities": [] })));
@@ -663,14 +674,15 @@ mod tests {
         assert_eq!(run(setup()).unwrap_err().code, 503);
 
         // Each switch set is in the log, with its part and which way, the same way twice too: it
-        // is the person's own act. One refused says why.
+        // is the person's own act. One refused says why: the contract's one refusal of a switch is
+        // a 401, for a token that isn't the service's, which comes with no words.
         let lines = || fs::read_to_string(crate::places::logs().join("AgentOrg.log"));
         let before = lines().unwrap_or_default().lines().count();
         for (on, status, body) in [
             (false, "200 OK", "{}"),
             (true, "200 OK", "{}"),
             (true, "200 OK", "{}"),
-            (false, "409 Conflict", r#"{"code":409,"message":"The screen isn't ready."}"#),
+            (false, "401 Unauthorized", ""),
         ] {
             let (url, heard) = service_answering(status, body);
             record(&url);
@@ -690,7 +702,7 @@ mod tests {
                 "set_switch screen off: answered",
                 "set_switch screen on: answered",
                 "set_switch screen on: answered",
-                "set_switch screen off: 409 The screen isn't ready.",
+                "set_switch screen off: 401 The service answered 401.",
             ]
         );
 
@@ -703,6 +715,154 @@ mod tests {
         record(&format!("http://{gone}"));
         assert_eq!(run(acting()).unwrap_err().code, 503);
         assert_eq!(run(app_state()), "starting again");
+
+        let _ = fs::remove_dir_all(data());
+    }
+
+    /// The contract's operations, from the table generated from openapi.yaml and checked in: each
+    /// one's method, path, inputs and the schema of its answer, with every `$ref` inlined.
+    fn operations() -> Vec<Value> {
+        const GENERATED: &str = include_str!("../../../contract/src/generated/operations.ts");
+        let marker = "export const OPERATIONS: Operation[] = ";
+        let at = GENERATED.find(marker).expect("operations.ts has OPERATIONS") + marker.len();
+        // The one JSON value after it: what follows, its `;`, isn't read.
+        let mut values = serde_json::Deserializer::from_str(&GENERATED[at..]).into_iter::<Value>();
+        let table = values.next().expect("OPERATIONS has a value").expect("OPERATIONS is JSON");
+        table.as_array().expect("OPERATIONS is a list").clone()
+    }
+
+    /// The operation with this method whose path's template matches the path, and the value of
+    /// each of its path's parameters.
+    fn operation_of<'a>(
+        table: &'a [Value],
+        method: &str,
+        path: &str,
+    ) -> Option<(&'a Value, Vec<(String, String)>)> {
+        let sent: Vec<&str> = path.split('/').collect();
+        table.iter().find_map(|operation| {
+            let template: Vec<&str> = operation["path"].as_str()?.split('/').collect();
+            if operation["method"] != method || template.len() != sent.len() {
+                return None;
+            }
+            let mut taken = Vec::new();
+            for (part, value) in template.iter().zip(&sent) {
+                match part.strip_prefix('{').and_then(|part| part.strip_suffix('}')) {
+                    Some(name) => taken.push((name.to_owned(), (*value).to_owned())),
+                    None if part == value => {}
+                    None => return None,
+                }
+            }
+            Some((operation, taken))
+        })
+    }
+
+    /// Whether a request, as the stand-in heard it, is one the contract has: its method and path
+    /// an operation's, each path parameter a value its schema allows, and a body with each input
+    /// the operation requires, only inputs it has, and each a value its schema allows.
+    fn against_the_contract(table: &[Value], sent: &str) -> Result<(), String> {
+        // Its head's lines end in CRLF, and its body, JSON, has none.
+        let (head, body) = sent.rsplit_once("\r\n").ok_or("no request line")?;
+        let mut line = head.lines().next().unwrap_or_default().split(' ');
+        let (method, path) = (line.next().unwrap_or_default(), line.next().unwrap_or_default());
+        let (operation, parameters) = operation_of(table, method, path)
+            .ok_or_else(|| format!("{method} {path} is no operation of the contract"))?;
+        let inputs = &operation["input"]["properties"];
+        let allowed = |name: &str, value: &Value| match inputs[name]["enum"].as_array() {
+            Some(values) if !values.contains(value) => Err(format!("{value} isn't a {name}")),
+            _ => Ok(()),
+        };
+        for (name, value) in &parameters {
+            allowed(name, &json!(value))?;
+        }
+        let body: Value = match body {
+            "" => json!({}),
+            _ if operation["hasBody"] != true => return Err(format!("{path} takes no body")),
+            body => serde_json::from_str(body).map_err(|_| format!("{body} isn't JSON"))?,
+        };
+        let body = body.as_object().ok_or("the body isn't an object")?;
+        let in_path = operation["pathParameters"].as_array().cloned().unwrap_or_default();
+        for name in operation["input"]["required"].as_array().into_iter().flatten() {
+            let name = name.as_str().unwrap_or_default();
+            if !in_path.contains(&json!(name)) && !body.contains_key(name) {
+                return Err(format!("the body has no {name}"));
+            }
+        }
+        for (name, value) in body {
+            if inputs.get(name).is_none() || in_path.contains(&json!(name)) {
+                return Err(format!("{name} is no input of {path}"));
+            }
+            allowed(name, value)?;
+        }
+        Ok(())
+    }
+
+    /// A field of a schema, by its path of property names, `[]` standing for a list's item.
+    fn field<'a>(schema: &'a Value, path: &[&str]) -> &'a Value {
+        path.iter().fold(schema, |at, &step| match step {
+            "[]" => &at["items"],
+            name => &at["properties"][name],
+        })
+    }
+
+    #[test]
+    fn what_the_app_sends_and_reads_is_the_contracts() {
+        let _turn = the_record();
+        use tauri::async_runtime::block_on as run;
+        let table = operations();
+
+        // Each command that reaches the service, with what the page sends it, through the
+        // stand-in: what it heard is an operation of the contract's, as the contract has it.
+        let commands: Vec<(&str, &'static str, Box<dyn Fn()>)> = vec![
+            ("setup", "{}", Box::new(|| _ = run(setup()))),
+            ("set_switch", "{}", Box::new(|| _ = run(set_switch("screen".into(), true)))),
+            ("ask", "{}", Box::new(|| _ = run(ask("browser".into(), Some("chrome".into()))))),
+            ("ask with no need", "{}", Box::new(|| _ = run(ask("screen".into(), None)))),
+            ("open_settings", "{}", Box::new(|| _ = run(open_settings("accessibility".into())))),
+            ("connection", "{}", Box::new(|| _ = run(connection()))),
+            ("computers", "[]", Box::new(|| _ = run(computers()))),
+            ("acting", "[]", Box::new(|| _ = run(acting()))),
+            ("app_state", "{}", Box::new(|| _ = run(app_state()))),
+        ];
+        for (command, answer, send) in commands {
+            let (url, heard) = service_answering("200 OK", answer);
+            record(&url);
+            send();
+            let sent = heard.join().unwrap();
+            if let Err(why) = against_the_contract(&table, &sent) {
+                panic!("{command}: {why}\n{sent}");
+            }
+        }
+
+        // The check refuses what isn't the contract's: a path it hasn't, a part it hasn't, a body
+        // without an input it requires, or with one it hasn't.
+        for wrong in [
+            "POST /v1/setup/screen/setting HTTP/1.1\r\n{\"need\":\"accessibility\"}",
+            "PUT /v1/setup/display HTTP/1.1\r\n{\"on\":true}",
+            "PUT /v1/setup/screen HTTP/1.1\r\n{}",
+            "POST /v1/setup/screen/ask HTTP/1.1\r\n{\"needs\":\"accessibility\"}",
+        ] {
+            assert!(against_the_contract(&table, wrong).is_err(), "{wrong}");
+        }
+
+        // What the app reads of the answers is in their schemas: the connection's `connected`; each
+        // part's `capability`, `on` and `ready`, which the menu-bar item reads (menu_bar::short);
+        // and each computer's `state`, which says which are lent to now.
+        let output = |method: &str, path: &str| {
+            &operation_of(&table, method, path).expect("an operation the app calls").0["output"]
+        };
+        assert_eq!(field(output("GET", "/v1/connection"), &["connected"])["type"], "boolean");
+        let part = |name| field(output("GET", "/v1/setup"), &["capabilities", "[]", name]);
+        for name in ["on", "ready"] {
+            assert_eq!(part(name)["type"], "boolean", "{name}");
+        }
+        let state = field(output("GET", "/v1/computers"), &["[]", "state"]);
+        let read = [(part("capability"), ["screen", "browser"]), (state, ["running", "starting"])];
+        for (values, read) in read {
+            let values = values["enum"].as_array().expect("its values");
+            for value in read {
+                assert!(values.contains(&json!(value)), "{value}");
+            }
+        }
 
         let _ = fs::remove_dir_all(data());
     }
