@@ -3,8 +3,7 @@
 // sockets of its own; how it runs its computers, the provider never knows.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
-import type { components } from "@agentorg/computer-contract/schema";
-import type { Handlers } from "./handlers.ts";
+import type { components, operations } from "@agentorg/computer-contract/schema";
 
 type Schemas = components["schemas"];
 type Surface = Schemas["Surface"];
@@ -66,6 +65,20 @@ export interface Running {
   stop(): Promise<void>;
 }
 
+type Json<T> = T extends { content: { "application/json": infer B } } ? B : never;
+type Fields<T> = [NonNullable<T>] extends [never] ? object : NonNullable<T>;
+type Input<K extends keyof operations> = Fields<operations[K]["parameters"]["path"]> &
+  Fields<operations[K]["parameters"]["query"]> &
+  Fields<Json<NonNullable<operations[K]["requestBody"]>>>;
+type Success<R> = R extends { 200: infer A }
+  ? Json<A>
+  : R extends { 201: infer A }
+    ? Json<A>
+    : undefined;
+/** The operations openapi.yaml defines, one function each, by operationId. */
+export type Handlers = {
+  [K in keyof operations]: (input: Input<K>) => Promise<Success<operations[K]["responses"]>>;
+};
 /** Operations of the contract a kind answers itself, by operationId. */
 export type Brought = Partial<Handlers>;
 /** A socket a kind takes, once the control token is checked. */

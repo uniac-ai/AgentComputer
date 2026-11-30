@@ -7,10 +7,6 @@ import type { IncomingMessage } from "node:http";
 import { hostname } from "node:os";
 import type { Duplex } from "node:stream";
 import { VERSION } from "@agentorg/computer-base/version";
-import type { components } from "@agentorg/computer-contract/schema";
-import { TOOLS } from "@agentorg/computer-inside/client";
-import { type Computer, startComputer } from "@agentorg/computer-inside/computer";
-import { Board } from "@agentorg/computer-inside/presence";
 import type {
   Access,
   Brought,
@@ -19,7 +15,11 @@ import type {
   Running,
   Runtime,
   RuntimeEvents,
-} from "@agentorg/computer-provider/seam";
+} from "@agentorg/computer-computers/seam";
+import type { components } from "@agentorg/computer-contract/schema";
+import { TOOLS } from "@agentorg/computer-inside/client";
+import { type Computer, startComputer } from "@agentorg/computer-inside/computer";
+import { Board } from "@agentorg/computer-inside/presence";
 import { Connections } from "./connection.ts";
 import type { BrowserConfig, BrowserPiece, DriverAt, Pieces, ScreenCheck } from "./pieces.ts";
 import { Setup } from "./setup.ts";

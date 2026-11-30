@@ -11,6 +11,14 @@ import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { ApiError } from "@agentorg/computer-base/error";
 import { newToken, writePrivate } from "@agentorg/computer-base/store";
+import type {
+  Access,
+  ComputerSpec,
+  Offer,
+  Running,
+  Runtime,
+  RuntimeEvents,
+} from "@agentorg/computer-computers/seam";
 import {
   askReady,
   forward,
@@ -22,14 +30,6 @@ import {
   type Ready,
   TOOLS,
 } from "@agentorg/computer-inside/client";
-import type {
-  Access,
-  ComputerSpec,
-  Offer,
-  Running,
-  Runtime,
-  RuntimeEvents,
-} from "@agentorg/computer-provider/seam";
 import { ImageFetch } from "./image-fetch.ts";
 
 const run = promisify(execFile);

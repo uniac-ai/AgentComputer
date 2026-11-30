@@ -1,0 +1,23 @@
+{
+  "name": "@agentorg/computer-computers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Each computer and its state: the records, tokens and timeouts the service keeps, and the seam the kinds of computer meet them at",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./computers": {
+      "agentcomputer-source": "./src/computers.ts",
+      "types": "./dist/computers.d.ts",
+      "default": "./dist/computers.js"
+    },
+    "./seam": {
+      "agentcomputer-source": "./src/seam.ts",
+      "types": "./dist/seam.d.ts",
+      "default": "./dist/seam.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}
