@@ -1,8 +1,8 @@
 // The page's copies of AgentOrg's shell, against the shell's build that this repository installs
 // inside @agentorg/cli: the dark tokens, as a browser resolves them, every string of the button and
 // the switch, and hueOf's constants. A bump of @agentorg/cli whose shell changed one of them fails
-// here until the copy is brought in step. The build has nothing of cn.ts to compare, and Face's
-// gradient is the window's own.
+// here until the copy is brought in step, or the difference is written here as the window's own.
+// The build has nothing of cn.ts to compare, and Face's gradient is the window's own.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";

@@ -52,6 +52,6 @@ Five things in the page are copies of AgentOrg's shell, [`packages/shell`](https
 | the dark tokens in `src/styles.css`'s `:root` | the dark `:root` block of `static/app.css`, with `--line-strong`, `--secondary` and `--foreground` from `src/styles.css`'s `:root` |
 | `hueOf` in `src/window.tsx`                   | `hueOf` in `src/fixed/face.tsx`                                                                                                    |
 
-`Face`'s gradient in `src/window.tsx` is the window's own: the shell no longer has one.
+`Face`'s gradient in `src/window.tsx` is the window's own: the shell no longer has one. The window's font list, `--font-sans` in `src/styles.css`, is its own too, not a copy.
 
-[`test/copies.test.ts`](test/copies.test.ts) checks the copies against the shell's build that this repository installs, inside `@agentorg/cli`: each token's value, every string of the button and the switch, and `hueOf`'s constants in their order. So a bump of `@agentorg/cli` whose shell changed one of them fails it. The build keeps nothing of `src/cn.ts` to compare.
+[`test/copies.test.ts`](test/copies.test.ts) checks the copies against the shell's build that this repository installs, inside `@agentorg/cli`: each token's value, every string of the button and the switch, and `hueOf`'s constants in their order. So a bump of `@agentorg/cli` whose shell changed one of them fails it until the copy is brought in step, or the difference is written here as the window's own. The build keeps nothing of `src/cn.ts` to compare.
