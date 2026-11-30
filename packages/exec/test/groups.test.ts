@@ -40,14 +40,23 @@ async function mounted(t: test.TestContext) {
     await exec.close();
     rmSync(workspace, { recursive: true, force: true });
   });
-  /** Start a command that runs on, in a group or in none, and give its session. */
+  /**
+   * Start a command that runs on, in a group or in none, and give its session once it has written
+   * that it runs: an interrupt while its shell is still starting can be lost.
+   */
   const running = async (group?: unknown) => {
     const { structuredContent } = await client.callTool({
       name: "exec_command",
-      arguments: { cmd: "sleep 30", yield_time_ms: 250 },
+      arguments: { cmd: "echo up; exec sleep 30", yield_time_ms: 250 },
       ...(group === undefined ? {} : { _meta: { "agentexec/group": group } }),
     });
-    return (structuredContent as { session_id: string }).session_id;
+    const id = (structuredContent as { session_id: string }).session_id;
+    const deadline = Date.now() + 10_000;
+    while (!exec.terminals.list().some((one) => one.id === id && one.output.includes("up\n"))) {
+      assert.ok(Date.now() < deadline, "Waited too long for the command to run.");
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    return id;
   };
   const stop = (group: string) =>
     client.request({ method: "agentexec/group/stop", params: { group } }, Stopped);
