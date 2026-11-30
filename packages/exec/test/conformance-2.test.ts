@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CLIENTS, type McpClient } from "./clients.ts";
+import { CLIENTS, type McpClient, textUntil } from "./clients.ts";
 import { fields } from "./conformance-setup.ts";
 
 for (const [name, connect] of Object.entries(CLIENTS)) {
@@ -42,12 +42,18 @@ for (const [name, connect] of Object.entries(CLIENTS)) {
       exec({ cmd: "cat", yield_time_ms: 250 }),
     ]);
     assert.notEqual(one.session_id, two.session_id);
+    const typed = (session_id: string, chars: string) =>
+      textUntil(
+        client,
+        client.call("write_stdin", { session_id, chars, yield_time_ms: 2000 }),
+        chars,
+      );
     const [a, b] = await Promise.all([
-      stdin({ session_id: one.session_id, chars: "first\n", yield_time_ms: 2000 }),
-      stdin({ session_id: two.session_id, chars: "second\n", yield_time_ms: 2000 }),
+      typed(one.session_id, "first\n"),
+      typed(two.session_id, "second\n"),
     ]);
-    assert.equal(a.text, "first\n");
-    assert.equal(b.text, "second\n");
+    assert.equal(a, "first\n");
+    assert.equal(b, "second\n");
     const unknown = await client.call("write_stdin", { session_id: "s_000000" });
     assert.equal(unknown.isError, true);
     for (const session_id of [one.session_id, two.session_id])
@@ -293,8 +299,11 @@ test("closing the connection stops the commands still running", async (t) => {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "agentexec-")));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const client = await CLIENTS.typescript(workspace, "terminal");
-  const { text } = fields(
-    await client.call("exec_command", { cmd: "echo $$; exec sleep 100", yield_time_ms: 250 }),
+  // Its pid, taken from its answers once the shell has written it.
+  const text = await textUntil(
+    client,
+    client.call("exec_command", { cmd: "echo $$; exec sleep 100", yield_time_ms: 250 }),
+    "\n",
   );
   const pid = Number(text.trim());
   assert.ok(pid > 0);

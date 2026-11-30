@@ -1,4 +1,5 @@
 // The two MCP clients the suite runs against: the official TypeScript and Python SDKs.
+import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -168,3 +169,33 @@ export const CLIENTS = {
   python: pythonClient,
   http: httpClient,
 };
+
+/**
+ * The text of a running command's answers, from `answer` on, polled for until it holds `want`. A
+ * command writes when it gets to it, which on a slow machine can be after an answer's yield, so a
+ * test takes answers until what it reads has come: each must find the command still running, and
+ * after ten seconds it fails.
+ */
+export async function textUntil(
+  client: McpClient,
+  answer: Called | Promise<Called>,
+  want: string,
+): Promise<string> {
+  const deadline = Date.now() + 10_000;
+  let text = "";
+  for (let next = await answer; ; ) {
+    const running =
+      /^exit_code: running\nseconds: [\d.]+\nsession_id: (\S+)\ntext:\n([\s\S]*)$/.exec(next.text);
+    assert.ok(
+      !next.isError && running,
+      `Not a running command's answer: ${next.text.slice(0, 200)}`,
+    );
+    text += running[2] as string;
+    if (text.includes(want)) return text;
+    assert.ok(
+      Date.now() < deadline,
+      `Waited too long for ${JSON.stringify(want)}; it wrote ${JSON.stringify(text)}.`,
+    );
+    next = await client.call("write_stdin", { session_id: running[1] as string });
+  }
+}

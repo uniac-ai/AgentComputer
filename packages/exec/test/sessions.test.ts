@@ -33,10 +33,16 @@ test("at the most running, a person's shell among them, a new one is refused and
   await assert.rejects(sessions.exec({ cmd: "true" }), ExecRefused);
   assert.throws(() => sessions.open(80, 24), ExecRefused);
   const session_id = started[0]?.session_id as string;
-  assert.equal(
-    (await sessions.write({ session_id, chars: "still here\n", yield_time_ms: 5000 })).text,
-    "still here\n",
-  );
+  // What it echoes is taken from its answers until it has come, each with it still running.
+  let text = "";
+  let answer = await sessions.write({ session_id, chars: "still here\n", yield_time_ms: 5000 });
+  for (const deadline = Date.now() + 10_000; ; answer = await sessions.write({ session_id })) {
+    assert.equal(answer.exit_code, null);
+    text += answer.text;
+    if (text.includes("still here\n")) break;
+    assert.ok(Date.now() < deadline, "Waited too long for what was typed.");
+  }
+  assert.equal(text, "still here\n");
 });
 
 test("so many that ended stay listed, and one nobody has read outlasts those that were read", async (t) => {
