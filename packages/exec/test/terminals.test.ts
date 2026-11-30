@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { connectHttp } from "./clients.ts";
+import { connectHttp, textUntil } from "./clients.ts";
 import { pythonPty } from "./pty.ts";
 
 type Library = typeof import("../src/lib.ts");
@@ -128,14 +128,16 @@ test("a person's shell is a terminal the agent finds, reads and types into", asy
     sessions.map(({ since, ...rest }) => rest),
     [{ session_id: id, started_by: "person", exit_code: "running", cmd: "/bin/bash" }],
   );
-  const typed = await client.call("write_stdin", {
-    session_id: id,
-    chars: "echo $((6 * 7))-from-the-agent\n",
-    yield_time_ms: 2000,
-  });
-  assert.match(typed.text, /^exit_code: running\n/);
-  assert.match(typed.text, /42-from-the-agent/);
-  assert.match(typed.text, /\/dev\/\S+/, "what the person ran before is the agent's to read");
+  const typed = await textUntil(
+    client,
+    client.call("write_stdin", {
+      session_id: id,
+      chars: "echo $((6 * 7))-from-the-agent\n",
+      yield_time_ms: 2000,
+    }),
+    "42-from-the-agent",
+  );
+  assert.match(typed, /\/dev\/\S+/, "what the person ran before is the agent's to read");
   // And the person sees what the agent ran.
   await until(() => written(id).includes("42-from-the-agent"), "the agent's command");
   assert.ok(exec.terminals.list()[0]?.output.includes("42-from-the-agent"));
@@ -159,8 +161,8 @@ test("a person types into the agent's command, and stops one", async (t) => {
     (await client.call("exec_command", { cmd: "cat", yield_time_ms: 250 })).text,
   );
   exec.terminals.write(cat, "from a person\n");
-  const read = await client.call("write_stdin", { session_id: cat });
-  assert.match(read.text, /^exit_code: running\n[\s\S]*text:\nfrom a person\n$/);
+  const read = client.call("write_stdin", { session_id: cat });
+  assert.equal(await textUntil(client, read, "from a person\n"), "from a person\n");
   exec.terminals.write(cat, "\u0004");
   await until(() => exited(cat) !== undefined, "the end of its input");
   assert.equal(exec.terminals.list()[0]?.exitCode, 0);

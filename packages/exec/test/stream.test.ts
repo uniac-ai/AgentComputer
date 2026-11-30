@@ -1,14 +1,14 @@
 // A host hears each command as it runs, while the agent's answers stay as they were.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { connectHttp } from "./clients.ts";
+import { connectHttp, textUntil } from "./clients.ts";
 
 type Library = typeof import("../src/lib.ts");
 type CommandEvent = import("../src/lib.ts").CommandEvent;
@@ -45,25 +45,23 @@ test("output arrives as it's written, with no one polling, and the agent still g
   const { exec, client, workspace } = await mounted(t);
   const events: CommandEvent[] = [];
   exec.onCommand((event) => events.push(event));
-  const answer = await client.call("exec_command", {
-    cmd: "echo first; sleep 1; echo second; echo oops >&2; exit 3",
-    yield_time_ms: 250,
-  });
+  // It runs on until the test makes the file `go`, so no answer before that finds it ended.
+  const cmd =
+    "echo first; until [ -e go ]; do sleep 0.05; done; echo second; echo oops >&2; exit 3";
+  const answer = await client.call("exec_command", { cmd, yield_time_ms: 250 });
   const id = sessionOf(answer.text);
-  assert.match(answer.text, /exit_code: running/);
-  assert.match(answer.text, /text:\nfirst\n$/);
+  // The agent takes answers until `first` has come, each with the command still running.
+  assert.equal(await textUntil(client, answer, "first\n"), "first\n");
 
-  // Nothing asks for more, and the rest still arrives.
+  // Let go, nothing asks for more, and the rest still arrives.
+  writeFileSync(join(workspace, "go"), "");
   await until(() => events.some((e) => e.type === "exit"), "the exit");
   const [start, ...rest] = events;
   assert.deepEqual(
     { type: start?.type, id: start?.id, workdir: start?.type === "start" && start.workdir },
     { type: "start", id, workdir: workspace },
   );
-  assert.equal(
-    start?.type === "start" && start.cmd,
-    "echo first; sleep 1; echo second; echo oops >&2; exit 3",
-  );
+  assert.equal(start?.type === "start" && start.cmd, cmd);
   const written = (stream: string) =>
     rest
       .filter((e) => e.type === "output" && e.stream === stream)

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { connectHttp, environment, SERVER, startHttp, TOKEN } from "./clients.ts";
+import { connectHttp, environment, SERVER, startHttp, TOKEN, textUntil } from "./clients.ts";
 
 const LIBRARY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "lib.js");
 const space = (t: test.TestContext) => {
@@ -81,10 +81,6 @@ test("a host mounts it under its own path, sessions last across requests, search
   const started = await client.call("exec_command", { cmd: "cat", yield_time_ms: 250 });
   const session_id = /session_id: (\S+)/.exec(started.text)?.[1] as string;
   assert.match(session_id, /^s_/);
-  const typed = await client.call("write_stdin", {
-    session_id,
-    chars: "hi\n",
-    yield_time_ms: 2000,
-  });
-  assert.match(typed.text, /text:\nhi\n$/);
+  const typed = client.call("write_stdin", { session_id, chars: "hi\n", yield_time_ms: 2000 });
+  assert.equal(await textUntil(client, typed, "hi\n"), "hi\n");
 });

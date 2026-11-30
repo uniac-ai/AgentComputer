@@ -3,11 +3,11 @@
 // In two files so that neither nears Node 22's limit for one file; this is the first: a command's
 // exit code, its yield, what is typed to it, and long output.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CLIENTS, type McpClient } from "./clients.ts";
+import { CLIENTS, type McpClient, textUntil } from "./clients.ts";
 import { fields } from "./conformance-setup.ts";
 
 for (const [name, connect] of Object.entries(CLIENTS)) {
@@ -41,11 +41,18 @@ for (const [name, connect] of Object.entries(CLIENTS)) {
   });
 
   test(`${name}: a command outlives its yield, and a poll collects the rest`, async (t) => {
-    const { exec, stdin, client } = await setup(t);
-    const first = await exec({ cmd: "echo before; sleep 1; echo after", yield_time_ms: 250 });
+    const { stdin, client, workspace } = await setup(t);
+    // It runs on until the test makes the file `go`.
+    const answer = await client.call("exec_command", {
+      cmd: "echo before; until [ -e go ]; do sleep 0.05; done; echo after",
+      yield_time_ms: 250,
+    });
+    const first = fields(answer);
     assert.equal(first.exit_code, "running");
     assert.match(first.session_id, /^s_/);
-    assert.equal(first.text, "before\n");
+    // What it has written so far, taken until `before` has come, the command still running.
+    assert.equal(await textUntil(client, answer, "before\n"), "before\n");
+    writeFileSync(join(workspace, "go"), "");
     const rest = await stdin({ session_id: first.session_id });
     assert.equal(rest.exit_code, "0");
     assert.equal(rest.session_id, "none");
@@ -56,12 +63,14 @@ for (const [name, connect] of Object.entries(CLIENTS)) {
   });
 
   test(`${name}: what is typed reaches the command, and Ctrl-D and Ctrl-C work`, async (t) => {
-    const { exec, stdin } = await setup(t);
+    const { exec, stdin, client } = await setup(t);
     const cat = await exec({ cmd: "cat", yield_time_ms: 250 });
-    assert.equal(
-      (await stdin({ session_id: cat.session_id, chars: "hello\n", yield_time_ms: 2000 })).text,
-      "hello\n",
-    );
+    const typed = client.call("write_stdin", {
+      session_id: cat.session_id,
+      chars: "hello\n",
+      yield_time_ms: 2000,
+    });
+    assert.equal(await textUntil(client, typed, "hello\n"), "hello\n");
     const ended = await stdin({ session_id: cat.session_id, chars: "\u0004", yield_time_ms: 5000 });
     assert.equal(ended.exit_code, "0");
 
