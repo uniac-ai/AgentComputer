@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import type { Reach } from "./files.ts";
+import { runFolderWorker as serveFolder, workFolder } from "./folder.ts";
 import { createHostFiles } from "./host.ts";
 import { createServer, TOOLS } from "./server.ts";
 import { Sessions } from "./sessions.ts";
@@ -167,6 +168,12 @@ export interface ExtraTool {
 }
 
 export interface AgentExecOptions {
+  /** Private file-only host. The program is the host's own worker entry. */
+  folder?: {
+    program: string;
+    signal: AbortSignal;
+    check(pin: { dev: bigint; ino: bigint; birthtimeNs: bigint }): void;
+  };
   /**
    * Where commands start and relative paths begin and, unless `reach` is `machine`, the folder the
    * file tools are kept to.
@@ -237,6 +244,15 @@ export interface AgentExec {
 export function createAgentExec(options: AgentExecOptions): AgentExec {
   const root = realpathSync(resolve(options.workspace));
   const level = options.level ?? "read";
+  if (
+    options.folder &&
+    (level !== "files" ||
+      options.reach === "machine" ||
+      options.pty ||
+      options.extraTools?.length ||
+      root !== options.workspace)
+  )
+    throw new Error("A work folder supports only its own regular files.");
   const listeners = new Set<(event: CommandEvent) => void>();
   const sessions = new Sessions(
     root,
@@ -250,7 +266,13 @@ export function createAgentExec(options: AgentExecOptions): AgentExec {
     },
     options.pty,
   );
-  const host = createHostFiles(root, level);
+  const folder =
+    options.folder &&
+    workFolder(root, options.folder.program, options.folder.signal, options.folder.check);
+  const host = folder ? undefined : createHostFiles(root, level);
+  const unavailable = async (): Promise<never> => {
+    throw new Error("No live files for a work folder.");
+  };
   const extraTools = [...(options.extraTools ?? [])];
   const names = new Set<string>(TOOLS);
   for (const { name } of extraTools) {
@@ -263,6 +285,10 @@ export function createAgentExec(options: AgentExecOptions): AgentExec {
         extraTools,
         reach: options.reach,
         note: options.note,
+        files: folder?.files(
+          () =>
+            !response.destroyed && !response.writableEnded && response.socket?.destroyed === false,
+        ),
       });
       const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       response.once("close", () => {
@@ -276,7 +302,12 @@ export function createAgentExec(options: AgentExecOptions): AgentExec {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    files: host.files,
+    files: host?.files ?? {
+      list: unavailable,
+      read: unavailable,
+      changed: unavailable,
+      upload: unavailable,
+    },
     terminals: {
       list: () => sessions.list(),
       open({ columns, rows }) {
@@ -288,7 +319,12 @@ export function createAgentExec(options: AgentExecOptions): AgentExec {
       stop: (id) => sessions.stop(id),
     },
     async close() {
-      await Promise.all([sessions.stopAll(), host.close()]);
+      await Promise.all([sessions.stopAll(), host?.close(), folder?.close()]);
     },
   };
+}
+
+/** Private entry for the file worker spawned by AgentExec. */
+export function runFolderWorker() {
+  serveFolder();
 }
