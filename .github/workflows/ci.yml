@@ -52,6 +52,12 @@ jobs:
           packed="$(mktemp -d)"
           npm pack --workspace @agentorg/computer-sdk --pack-destination "$packed"
           node scripts/check-sdk-types.js "$packed"/agentorg-computer-sdk-*.tgz
+      - name: Check an isolated desktop pair
+        if: matrix.node == 24
+        run: |
+          packed="$(mktemp -d)"
+          node scripts/desktop-pack.mjs --revision 0.0.42-desktop.1 --out "$packed"
+          node scripts/check-desktop.mjs "$packed"
 
   # AgentExec, in packages/exec, through its own suite, which reaches it from a Python MCP client
   # too. The lint above covers it.
