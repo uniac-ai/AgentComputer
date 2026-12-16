@@ -128,6 +128,8 @@ function folderAt(path: string) {
 const refusalOf = (error: unknown) =>
   error instanceof ApiError ? error : new ApiError(500, messageOf(error));
 
+const computerId = () => `c_${randomBytes(9).toString("hex")}`;
+
 export class Computers {
   readonly #data: string;
   readonly #base: () => string;
@@ -230,7 +232,10 @@ export class Computers {
 
   /** This computer, attached with its work folder. Nothing is made for it. */
   attach(input: Schemas["AttachComputer"]): Promise<Schemas["CreatedComputer"]> {
-    return this.#make(input, this.#attached());
+    const kind = this.#attached();
+    const id = computerId();
+    kind.admit?.(id, input);
+    return this.#make(input, kind, id);
   }
 
   async #make(
@@ -239,6 +244,7 @@ export class Computers {
         screen?: boolean;
       },
     kind: Runtime,
+    id = computerId(),
   ): Promise<Schemas["CreatedComputer"]> {
     const { access, name, timeout, metadata } = input;
     const browser = input.browser ?? false;
@@ -260,7 +266,6 @@ export class Computers {
     const workspace = input.workspace === undefined ? undefined : folderAt(input.workspace);
     // Where it really is: a link to a folder is copied as that folder.
     const from = input.copyFrom === undefined ? undefined : realpathSync(folderAt(input.copyFrom));
-    const id = `c_${randomBytes(9).toString("hex")}`;
     const token = newToken();
     const now = new Date().toISOString();
     const stored: Stored = {
@@ -601,6 +606,10 @@ export class Computers {
         this.#folder(stored.id),
         {
           log: (line) => this.#log(stored.id, line),
+          detach: async () => {
+            if (!stored.attached || stopped() || this.#stored.get(stored.id) !== stored) return;
+            await this.kill(stored.id);
+          },
           failed: (reason) => {
             live.failed = reason;
             this.#log(stored.id, reason);
