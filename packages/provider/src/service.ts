@@ -38,6 +38,8 @@ const MAX_BODY = 64 * 1024;
 export interface ServeOptions {
   listen: string;
   data: string;
+  /** A parent on a private channel can own readiness instead of the terminal. */
+  listening?: (port: number, stop: () => Promise<void>) => void;
   /** The name of the machine it runs on, as its person knows it, which `info` says. */
   machine: string;
   /** The kinds of computer it keeps: this computer, attached, and those it makes, where it makes any. */
@@ -282,7 +284,6 @@ export async function serve(options: ServeOptions) {
   const record = recordOf(data);
   rmSync(record, { force: true });
   writePrivate(record, JSON.stringify({ url: base, pid: process.pid }));
-  process.stdout.write(`AgentComputer on ${base}, data in ${data}\n`);
   // What was running is brought back after: each says it is starting, and what it waits on, as
   // fetching an image can take minutes, or never end.
   computers.resume().catch((error: unknown) => process.stderr.write(`${String(error)}\n`));
@@ -299,4 +300,6 @@ export async function serve(options: ServeOptions) {
     process.exit(0);
   };
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void stop());
+  if (options.listening) options.listening(bound.port, stop);
+  else process.stdout.write(`AgentComputer on ${base}, data in ${data}\n`);
 }

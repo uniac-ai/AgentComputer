@@ -88,7 +88,10 @@ export function createServer(
     extraTools = [],
     reach = "workspace",
     note,
-  }: Partial<Pick<AgentExecOptions, "extraTools" | "reach" | "note">> = {},
+    files: restricted,
+  }: Partial<Pick<AgentExecOptions, "extraTools" | "reach" | "note">> & {
+    files?: ReturnType<typeof createFiles> | undefined;
+  } = {},
 ) {
   const server = new McpServer({ name: "agentexec", version });
   if (note) {
@@ -132,9 +135,10 @@ export function createServer(
   }
   // The model writes paths as a shell reads them: `~` is its home.
   const at = resolver(root, reach, true);
-  const files = createFiles(at);
-  const where =
-    reach === "machine"
+  const files = restricted ?? createFiles(at);
+  const where = restricted
+    ? "A regular file name directly in this agent's work folder. No directories or links."
+    : reach === "machine"
       ? "Relative to the workspace, or absolute, anywhere on the machine; ~ is the home folder."
       : "Inside the workspace; relative to it, or absolute; ~ is the home folder.";
   const orWorkspace = `${where} The workspace by default.`;
@@ -241,27 +245,35 @@ export function createServer(
   server.registerTool(
     "list",
     {
-      description: "Lists a folder: folders end in /, and files give their size in bytes.",
-      inputSchema: { path: z.string().optional().describe(orWorkspace) },
+      description: restricted
+        ? "Lists regular files at the top of this agent's work folder, with sizes in bytes."
+        : "Lists a folder: folders end in /, and files give their size in bytes.",
+      inputSchema: {
+        path: z
+          .string()
+          .optional()
+          .describe(restricted ? "Omit or use a single dot." : orWorkspace),
+      },
       annotations: READ_ONLY,
     },
     (input) => saying(() => files.list(input)),
   );
-  server.registerTool(
-    "search",
-    {
-      description: `Searches text files under a folder, as path:line:text, the path from the workspace${reach === "machine" ? ", or whole for a file outside it" : ""}. Skips what .gitignore ignores, .git and node_modules.`,
-      inputSchema: {
-        pattern: z.string().min(1).describe("Exact text, or a regular expression with regex."),
-        path: z.string().optional().describe(`A folder or file. ${orWorkspace}`),
-        regex: z.boolean().optional(),
-        ignore_case: z.boolean().optional(),
-        limit: z.number().int().positive().optional().describe("Most matches; 200 by default."),
+  if (!restricted)
+    server.registerTool(
+      "search",
+      {
+        description: `Searches text files under a folder, as path:line:text, the path from the workspace${reach === "machine" ? ", or whole for a file outside it" : ""}. Skips what .gitignore ignores, .git and node_modules.`,
+        inputSchema: {
+          pattern: z.string().min(1).describe("Exact text, or a regular expression with regex."),
+          path: z.string().optional().describe(`A folder or file. ${orWorkspace}`),
+          regex: z.boolean().optional(),
+          ignore_case: z.boolean().optional(),
+          limit: z.number().int().positive().optional().describe("Most matches; 200 by default."),
+        },
+        annotations: READ_ONLY,
       },
-      annotations: READ_ONLY,
-    },
-    (input) => saying(() => search(root, at, input)),
-  );
+      (input) => saying(() => search(root, at, input)),
+    );
   if (level !== "read")
     server.registerTool(
       "edit",

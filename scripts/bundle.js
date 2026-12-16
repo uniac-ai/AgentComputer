@@ -9,11 +9,26 @@
 // repository's own packages, AgentExec in packages/exec, bundled into what is taken from them.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { build } from "esbuild";
 
+// A private build gets fresh output directories, never a modified public dist.
+const [mode, output, revision] = process.argv.slice(2);
+const desktop = mode === "--desktop";
+if (
+  mode &&
+  (!desktop ||
+    !isAbsolute(output) ||
+    readdirSync(output).length ||
+    !/^\d+\.\d+\.\d+-desktop\.[1-9]\d*$/.test(revision))
+)
+  throw new Error("Invalid desktop output.");
+const programDir = desktop ? join(output, "service/dist") : "dist";
+const sdkDir = desktop ? join(output, "sdk/dist") : "packages/sdk/dist";
+const define = desktop ? { __AGENTCOMPUTER_DESKTOP_REVISION__: JSON.stringify(revision) } : {};
 const bundle = (entry, outfile, banner = "") =>
   build({
+    define,
     entryPoints: [entry],
     bundle: true,
     platform: "node",
@@ -31,19 +46,19 @@ const bundle = (entry, outfile, banner = "") =>
   });
 // The WebSocket library is CommonJS, so the program gets a `require` of its own.
 const program = await bundle(
-  "src/main.ts",
-  "dist/agentcomputer.js",
+  desktop ? "src/desktop.ts" : "src/main.ts",
+  join(programDir, "agentcomputer.js"),
   '#!/usr/bin/env node\nimport { createRequire as agentcomputerRequire } from "node:module";\nconst require = agentcomputerRequire(import.meta.url);',
 );
-const sdk = await bundle("packages/sdk/src/sdk.ts", "packages/sdk/dist/sdk.js");
-cpSync("packages/sdk/dist/sdk.js", "dist/sdk.js");
+const sdk = await bundle("packages/sdk/src/sdk.ts", join(sdkDir, "sdk.js"));
+cpSync(join(sdkDir, "sdk.js"), join(programDir, "sdk.js"));
 // The SDK's types, from its own build's declarations. Their one import of the contract's schema becomes
 // the schema put beside them, since the contract isn't published.
 const SCHEMA = '"@agentorg/computer-contract/schema"';
 const types = readFileSync("packages/sdk/out/sdk.d.ts", "utf8");
 if (types.split(SCHEMA).length !== 2)
   throw new Error(`The SDK's types should import ${SCHEMA} once.`);
-for (const into of ["packages/sdk/dist/types", "dist/types"]) {
+for (const into of [join(sdkDir, "types"), join(programDir, "types")]) {
   mkdirSync(join(into, "generated"), { recursive: true });
   writeFileSync(join(into, "sdk.d.ts"), types.replace(SCHEMA, '"./generated/schema.js"'));
   cpSync("packages/contract/src/generated/schema.d.ts", join(into, "generated", "schema.d.ts"));
@@ -53,11 +68,12 @@ for (const into of ["packages/sdk/dist/types", "dist/types"]) {
 // with its skills beside them. It builds after the SDK's types, which it reads. It takes the SDK
 // from the file beside it, and @agentorg/sdk and zod from the SDK's package's own dependencies,
 // so their one copy is the one installed.
-execFileSync("npm", ["run", "build", "--workspace", "@agentorg/computer-connector"], {
-  stdio: "inherit",
-});
-const CONNECTOR = "packages/sdk/dist/connector";
-rmSync(CONNECTOR, { recursive: true, force: true });
+if (!desktop)
+  execFileSync("npm", ["run", "build", "--workspace", "@agentorg/computer-connector"], {
+    stdio: "inherit",
+  });
+const CONNECTOR = join(sdkDir, "connector");
+if (!desktop) rmSync(CONNECTOR, { recursive: true, force: true });
 const theSdkBeside = {
   name: "the SDK beside it",
   setup(build) {
@@ -69,6 +85,7 @@ const theSdkBeside = {
 };
 const connectorBundle = (entry, outfile, external, banner) =>
   build({
+    define,
     entryPoints: [entry],
     bundle: true,
     platform: "node",
@@ -90,12 +107,16 @@ const connectorBundle = (entry, outfile, external, banner) =>
     plugins: [theSdkBeside],
   });
 // The WebSocket library is CommonJS, so the connector gets a `require` of its own.
-const connector = await connectorBundle(
-  "packages/connector/src/index.ts",
-  join(CONNECTOR, "index.js"),
-  [],
-  'import { createRequire as agentcomputerRequire } from "node:module";\nconst require = agentcomputerRequire(import.meta.url);',
-);
+const connectors = [];
+for (const name of desktop ? ["index", "desktop"] : ["index"])
+  connectors.push(
+    await connectorBundle(
+      `packages/connector/src/${name}.ts`,
+      join(CONNECTOR, `${name}.js`),
+      [],
+      'import { createRequire as agentcomputerRequire } from "node:module";\nconst require = agentcomputerRequire(import.meta.url);',
+    ),
+  );
 // The program takes the connector from the file beside it.
 await connectorBundle(
   "packages/connector/src/program.ts",
@@ -103,12 +124,17 @@ await connectorBundle(
   ["./index.js"],
   "#!/usr/bin/env node",
 );
-rmSync("packages/sdk/dist/skills", { recursive: true, force: true });
-cpSync("packages/connector/skills", "packages/sdk/dist/skills", { recursive: true });
-const CONNECTOR_TYPES = "packages/sdk/dist/types/connector";
-rmSync(CONNECTOR_TYPES, { recursive: true, force: true });
+if (!desktop) rmSync(join(sdkDir, "skills"), { recursive: true, force: true });
+cpSync("packages/connector/skills", join(sdkDir, "skills"), { recursive: true });
+const CONNECTOR_TYPES = join(sdkDir, "types/connector");
+if (!desktop) rmSync(CONNECTOR_TYPES, { recursive: true, force: true });
 mkdirSync(CONNECTOR_TYPES, { recursive: true });
-for (const file of ["index.d.ts", "provider.d.ts", "tools.d.ts"])
+for (const file of [
+  "index.d.ts",
+  "provider.d.ts",
+  "tools.d.ts",
+  ...(desktop ? ["desktop.d.ts"] : []),
+])
   cpSync(join("packages/connector/dist", file), join(CONNECTOR_TYPES, file));
 
 const SEPARATOR = `\n${"=".repeat(72)}\n\n`;
@@ -161,7 +187,9 @@ function licences(results, file) {
   return sections.size;
 }
 // The program's package holds both bundles; the SDK's, its own.
-console.log(`Bundled ${licences([program, sdk], "dist/THIRD_PARTY_LICENSES.txt")} packages.`);
 console.log(
-  `The SDK bundled ${licences([sdk, connector], "packages/sdk/dist/THIRD_PARTY_LICENSES.txt")}.`,
+  `Bundled ${licences([program, sdk], join(programDir, "THIRD_PARTY_LICENSES.txt"))} packages.`,
+);
+console.log(
+  `The SDK bundled ${licences([sdk, ...connectors], join(sdkDir, "THIRD_PARTY_LICENSES.txt"))}.`,
 );

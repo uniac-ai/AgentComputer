@@ -1,22 +1,21 @@
 // Reading, listing and editing files. An edit replaces exact text and answers with a diff.
 import { randomBytes } from "node:crypto";
-import type { Dirent } from "node:fs";
+import { constants, type Dirent, type Stats } from "node:fs";
 import {
-  chmod,
+  type FileHandle,
   lstat,
   open,
   readdir,
-  readFile,
   realpath,
   rename,
   rm,
   stat,
-  writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { createTwoFilesPatch } from "diff";
 import { cut } from "./output.ts";
+import { boundedText, publish, unchanged } from "./regular-file.ts";
 import { ExecRefused } from "./sessions.ts";
 
 const DEFAULT_LINES = 2_000;
@@ -37,19 +36,14 @@ export interface Picture {
 }
 
 /** Which kind of picture a file is, by how it begins, of the kinds a model is shown. */
-async function pictureKind(path: string): Promise<string | undefined> {
-  const file = await open(path);
-  try {
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);
-    const start = buffer.toString("latin1", 0, bytesRead);
-    if (start.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
-    if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
-    if (start.startsWith("GIF87a") || start.startsWith("GIF89a")) return "image/gif";
-    if (start.startsWith("RIFF") && start.slice(8) === "WEBP") return "image/webp";
-    return undefined;
-  } finally {
-    await file.close();
-  }
+async function pictureKind(file: FileHandle): Promise<string | undefined> {
+  const { buffer, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);
+  const start = buffer.toString("latin1", 0, bytesRead);
+  if (start.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (start.startsWith("GIF87a") || start.startsWith("GIF89a")) return "image/gif";
+  if (start.startsWith("RIFF") && start.slice(8) === "WEBP") return "image/webp";
+  return undefined;
 }
 
 const reason = (error: unknown) => {
@@ -141,11 +135,53 @@ export async function aFile(path: string, given: string) {
   return found;
 }
 
-export function createFiles(at: Resolve) {
-  /** A file's text, `given` being the path as it was asked for. */
-  const text = async (path: string, given: string) => {
-    await aFile(path, given);
-    const bytes = await readFile(path);
+/** Restricted work folders provide one last grant check before replacement. */
+export interface FolderAccess {
+  commit(): Promise<void>;
+  regular(file: Stats): boolean;
+  accepts(name: string): boolean;
+}
+
+export function createFiles(at: Resolve, folder?: FolderAccess) {
+  async function contents(path: string, given: string, edit: boolean) {
+    const initial = folder ? await lstat(path) : await aFile(path, given);
+    if (folder && !folder.regular(initial)) throw new ExecRefused("Expected a regular file.");
+    const file = await open(
+      path,
+      folder ? constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK : "r",
+    );
+    try {
+      const found = await file.stat();
+      const generation = folder ? await file.stat({ bigint: true }) : undefined;
+      if (
+        folder &&
+        (!folder.regular(found) || found.dev !== initial.dev || found.ino !== initial.ino)
+      )
+        throw new ExecRefused("The file changed.");
+      if ((edit || folder) && found.size > MAX_EDIT_BYTES)
+        throw new ExecRefused(`${given} is too large to ${edit ? "edit" : "read"} here.`);
+      const mimeType = edit ? undefined : await pictureKind(file);
+      if (mimeType && found.size > MAX_PICTURE_BYTES)
+        throw new ExecRefused(
+          `${given} is too large to read as a picture: ${found.size.toLocaleString("en-US")} bytes, and the most is ${MAX_PICTURE_BYTES.toLocaleString("en-US")}.`,
+        );
+      if (!folder || !generation) return { found, mimeType, bytes: await file.readFile() };
+      if (generation.size !== BigInt(found.size) || generation.nlink !== 1n)
+        throw new ExecRefused("The file changed.");
+      const bytes = Buffer.alloc(found.size);
+      let done = 0;
+      while (done < bytes.length) {
+        const { bytesRead } = await file.read(bytes, done, bytes.length - done, done);
+        if (!bytesRead) throw new ExecRefused("The file changed.");
+        done += bytesRead;
+      }
+      unchanged(generation, await file.stat({ bigint: true }));
+      return { found, mimeType, bytes, generation };
+    } finally {
+      await file.close();
+    }
+  }
+  const text = (bytes: Buffer, given: string) => {
     if (bytes.includes(0)) throw new ExecRefused(`${given} is a binary file.`);
     return bytes.toString("utf8");
   };
@@ -155,17 +191,16 @@ export function createFiles(at: Resolve) {
     read: (input: { path: string; offset?: number | undefined; limit?: number | undefined }) =>
       refusing(async (): Promise<string | Picture> => {
         const path = await at(input.path);
-        const { size } = await aFile(path, input.path);
-        const mimeType = await pictureKind(path);
-        if (mimeType) {
-          // Its size is known before any of it is read, so one too large is never held.
-          if (size > MAX_PICTURE_BYTES)
-            throw new ExecRefused(
-              `${input.path} is too large to read as a picture: ${size.toLocaleString("en-US")} bytes, and the most is ${MAX_PICTURE_BYTES.toLocaleString("en-US")}.`,
-            );
-          return { mimeType, bytes: await readFile(path) };
+        const { bytes, mimeType } = await contents(path, input.path, false);
+        if (mimeType) return { mimeType, bytes };
+        const value = text(bytes, input.path);
+        if (folder) {
+          let count = 0;
+          for (let i = 0; i < value.length; i++)
+            if (value.charCodeAt(i) === 10 && ++count > 65536)
+              throw new ExecRefused("There are too many lines to read here.");
         }
-        const lines = (await text(path, input.path)).split("\n");
+        const lines = value.split("\n");
         const first = Math.max(input.offset ?? 1, 1);
         const shown = lines
           .slice(first - 1, first - 1 + (input.limit ?? DEFAULT_LINES))
@@ -177,13 +212,25 @@ export function createFiles(at: Resolve) {
     /** A folder's entries, folders first, each folder ending in `/`. */
     list: (input: { path?: string | undefined }) =>
       refusing(async () => {
-        const folder = await at(input.path ?? ".");
-        const entries = await readdir(folder, { withFileTypes: true });
+        const directory = await at(input.path ?? ".");
+        const entries = await readdir(directory, { withFileTypes: true });
         entries.sort(foldersFirst);
+        if (folder) {
+          const lines: string[] = [];
+          let more = 0;
+          for (const entry of entries) {
+            if (!entry.isFile() || !folder.accepts(entry.name)) continue;
+            const file = await lstat(entry.name);
+            if (!folder.regular(file)) continue;
+            if (lines.length < MAX_ENTRIES) lines.push(`${entry.name}\t${file.size}`);
+            else more++;
+          }
+          return lines.join("\n") + (more ? `\n… ${more} more` : "");
+        }
         const lines = await Promise.all(
           entries.slice(0, MAX_ENTRIES).map(async (entry) => {
             if (entry.isDirectory()) return `${entry.name}/`;
-            const { size } = await lstat(join(folder, entry.name));
+            const { size } = await lstat(join(directory, entry.name));
             return `${entry.name}\t${size}`;
           }),
         );
@@ -203,13 +250,14 @@ export function createFiles(at: Resolve) {
     }) =>
       refusing(async () => {
         const path = await at(input.path);
-        const found = await stat(path).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return undefined;
-          throw error;
-        });
-        if (found && found.size > MAX_EDIT_BYTES)
-          throw new ExecRefused(`${input.path} is too large to edit here.`);
-        const before = found ? await text(path, input.path) : "";
+        const existing = await contents(path, input.path, true).catch(
+          (error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return undefined;
+            throw error;
+          },
+        );
+        const found = existing?.found;
+        const before = existing ? text(existing.bytes, input.path) : "";
         let after: string;
         if (input.old_text === "") {
           if (before !== "")
@@ -217,21 +265,33 @@ export function createFiles(at: Resolve) {
           after = input.new_text;
         } else {
           if (!found) throw new ExecRefused(`No such file: ${input.path}`);
-          const count = before.split(input.old_text).length - 1;
+          let count = 0;
+          for (let index = 0; ; ) {
+            const foundAt = before.indexOf(input.old_text, index);
+            if (foundAt < 0) break;
+            count++;
+            index = foundAt + input.old_text.length;
+          }
           if (count === 0) throw new ExecRefused(`That text isn't in ${input.path}.`);
           if (count > 1 && !input.replace_all)
             throw new ExecRefused(
               `That text is in ${input.path} ${count} times. Give more of it, or pass replace_all.`,
             );
-          after = before.split(input.old_text).join(input.new_text);
+          if (folder) boundedText(before, input.old_text, input.new_text, count);
+          after = before.replaceAll(input.old_text, () => input.new_text);
         }
         if (after === before) throw new ExecRefused("That edit changes nothing.");
+        if (folder) return publish(path, existing?.generation, before, after, folder.commit);
         // Written whole, keeping the file's permissions.
         const temporary = join(dirname(path), `.agentexec-${randomBytes(6).toString("hex")}`);
+        const output = await open(temporary, "wx", found?.mode);
         try {
-          await writeFile(temporary, after, found ? { mode: found.mode } : {});
-          // Its permissions, set again because the umask cuts the mode a file is made with.
-          if (found) await chmod(temporary, found.mode & 0o777);
+          try {
+            await output.writeFile(after);
+            if (found) await output.chmod(found.mode & 0o777);
+          } finally {
+            await output.close();
+          }
           await rename(temporary, path);
         } catch (error) {
           await rm(temporary, { force: true });

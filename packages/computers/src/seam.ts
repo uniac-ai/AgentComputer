@@ -42,6 +42,8 @@ export interface ComputerSpec {
 
 export interface RuntimeEvents {
   log(line: string): void;
+  /** Retire this attachment, only while it is still the current one. */
+  detach?(): Promise<void>;
   /** It stopped working without being asked to. */
   failed(reason: string): void;
 }
@@ -92,6 +94,8 @@ export interface Runtime {
   readonly attaches: boolean;
   /** Why one isn't made, said to whoever asks to make one: a kind that attaches says it. */
   readonly notMade?: string | undefined;
+  /** Authorize the exact attachment before resolving a supplied path or recording anything. */
+  admit?(id: string, input: Schemas["AttachComputer"]): void;
   /** The tools a computer's endpoints offer: its files and terminal's, by access, and its screen's. */
   tools(spec: { access: Access }): { computer: string[]; screen: string[] };
   /** How the service is reached, told once before anything starts. */
