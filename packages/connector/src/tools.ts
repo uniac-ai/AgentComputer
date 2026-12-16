@@ -189,6 +189,20 @@ function textOf(result: Result): string {
   return parts.join("\n");
 }
 
+/** Keep the same output and image limits for the desktop work-folder connection. */
+export function toolAnswer(result: Result) {
+  const text = textOf(result);
+  // Its pictures have what its words leave of the frame; the lines for those left out go
+  // first, so no cut takes them.
+  const words = Buffer.byteLength(JSON.stringify(cut(text, OUTPUT_MAX)));
+  const { images, leftOut } = picturesOf(result, RESULT_BUDGET - words);
+  return {
+    output: cut([...leftOut, text].filter((line) => line !== "").join("\n"), OUTPUT_MAX),
+    ...(result.isError ? { failed: true as const } : {}),
+    ...(images.length > 0 ? { images } : {}),
+  };
+}
+
 /** How often a connection asks its server, and how long it first waits to try again. */
 export interface Timing {
   pingEveryMs?: number;
@@ -345,16 +359,7 @@ export class Connection {
     const meta = group && this.#groups ? { _meta: { [this.#groups.meta]: group } } : {};
     try {
       const result = await mcp.callTool({ name, arguments: args, ...meta });
-      const text = textOf(result);
-      // Its pictures have what its words leave of the frame; the lines for those left out go
-      // first, so no cut takes them.
-      const words = Buffer.byteLength(JSON.stringify(cut(text, OUTPUT_MAX)));
-      const { images, leftOut } = picturesOf(result, RESULT_BUDGET - words);
-      return {
-        output: cut([...leftOut, text].filter((line) => line !== "").join("\n"), OUTPUT_MAX),
-        ...(result.isError ? { failed: true as const } : {}),
-        ...(images.length > 0 ? { images } : {}),
-      };
+      return toolAnswer(result);
     } catch (error) {
       if (this.#gone(error)) {
         this.#lose?.();
