@@ -9,7 +9,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { z } from "zod";
 import type { DesktopConnectorOptions } from "./desktop.js";
 import { attachFolder } from "./desktop-attach.js";
-import { toolAnswer } from "./tools.js";
+import { toolAnswer } from "./tool-answer.js";
 
 const path = z
   .string()

@@ -5,14 +5,7 @@
 
 import { type Log, Refused } from "@agentorg/sdk";
 import { connect, type Client as HubClient } from "@agentorg/sdk/client";
-import {
-  type ConnectionState,
-  PICTURE_MAX,
-  PICTURES_MAX,
-  Picture,
-  type ToolEntry,
-  tools,
-} from "@agentorg/sdk/interfaces";
+import { type ConnectionState, type ToolEntry, tools } from "@agentorg/sdk/interfaces";
 import {
   Client,
   ProtocolError,
@@ -23,6 +16,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
+import { cut, toolAnswer } from "./tool-answer.js";
 
 type Tool = z.infer<typeof ToolEntry>;
 /** A server's own names for a call's group, in its `_meta`, and for the request that stops one. */
@@ -31,7 +25,6 @@ export interface Groups {
   stop: string;
 }
 type State = z.infer<typeof ConnectionState>;
-type Result = Awaited<ReturnType<Client["callTool"]>>;
 
 /** How often a connection asks its server whether it is there, and how long it waits. */
 const PING_EVERY_MS = 30_000;
@@ -44,11 +37,7 @@ const STEADY_MS = 10 * 60_000;
 const NAME_MAX = 128;
 const DESCRIPTION_MAX = 16_384;
 const STATUS_DESCRIPTION_MAX = 512;
-const OUTPUT_MAX = 200_000;
 const LIST_ROOM = 900 * 1024;
-
-const cut = (text: string, max: number) =>
-  text.length <= max ? text : `${text.slice(0, max - 40)}… [cut: ${text.length} characters]`;
 /** What a server that can't be reached is said to be, in place of the transport's words. */
 const UNREACHED = "The server can't be reached.";
 /** What a fetch that failed for its server not being reached gives as its cause's code. */
@@ -136,71 +125,6 @@ function fit(listed: Awaited<ReturnType<Client["listTools"]>>["tools"], log: Log
     kept.push(entry);
   }
   return kept;
-}
-
-/** A result stays under this many bytes of JSON, a little below the frame that carries it. */
-const RESULT_BUDGET = 1_000_000;
-/**
- * A result's pictures of kinds a model reads, as many as a message carries and as fit `room`
- * together, within one picture's cap; each one left out, said in a line.
- */
-function picturesOf(result: Result, room: number) {
-  const images: z.infer<typeof Picture>[] = [];
-  const leftOut: string[] = [];
-  let left = Math.min(room, PICTURE_MAX);
-  for (const block of result.content ?? []) {
-    if (block.type !== "image" || block.data === "") continue;
-    const mediaType = Picture.shape.mediaType.safeParse(block.mimeType);
-    if (!mediaType.success)
-      leftOut.push(
-        `(A picture, left out: ${block.mimeType.slice(0, 64)} isn't one a model reads.)`,
-      );
-    else if (images.length === PICTURES_MAX) leftOut.push("(A picture, left out: too many.)");
-    else if (block.data.length > left) leftOut.push("(A picture, left out: too large.)");
-    else {
-      left -= block.data.length;
-      images.push({ mediaType: mediaType.data, data: block.data });
-    }
-  }
-  return { images, leftOut };
-}
-
-/** A tool's result as text: its text blocks as they are, and what else it held by name. */
-function textOf(result: Result): string {
-  const parts = (result.content ?? [])
-    // Its pictures go apart.
-    .filter((block) => block.type !== "image")
-    .map((block) => {
-      switch (block.type) {
-        case "text":
-          return block.text;
-        case "resource":
-          return "text" in block.resource
-            ? block.resource.text
-            : `[resource ${block.resource.uri}]`;
-        case "resource_link":
-          return `[resource ${block.uri}]`;
-        default:
-          return `[${block.type}]`;
-      }
-    });
-  if (parts.length === 0 && result.structuredContent)
-    return JSON.stringify(result.structuredContent);
-  return parts.join("\n");
-}
-
-/** Keep the same output and image limits for the desktop work-folder connection. */
-export function toolAnswer(result: Result) {
-  const text = textOf(result);
-  // Its pictures have what its words leave of the frame; the lines for those left out go
-  // first, so no cut takes them.
-  const words = Buffer.byteLength(JSON.stringify(cut(text, OUTPUT_MAX)));
-  const { images, leftOut } = picturesOf(result, RESULT_BUDGET - words);
-  return {
-    output: cut([...leftOut, text].filter((line) => line !== "").join("\n"), OUTPUT_MAX),
-    ...(result.isError ? { failed: true as const } : {}),
-    ...(images.length > 0 ? { images } : {}),
-  };
 }
 
 /** How often a connection asks its server, and how long it first waits to try again. */
